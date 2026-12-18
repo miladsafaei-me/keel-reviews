@@ -1,0 +1,7 @@
+Hi {{ first_name }},
+
+Thanks for your comment{% if target_title %} on "{{ target_title }}"{% endif %}. Open this link to confirm your email address:
+
+{{ verify_url }}
+
+Confirmed comments carry an "Email verified" mark. The link works for {{ verify_days }} days. If you did not write a comment, ignore this email.

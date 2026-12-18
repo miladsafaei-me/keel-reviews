@@ -1,0 +1,65 @@
+"""The host's KEEL_REVIEWS settings, with the package defaults filled in.
+
+A host sets only what differs, for example::
+
+    KEEL_REVIEWS = {
+        "profiles": {
+            "news": {"targets": ["keel_cms.newspost", "keel_cms.post"]},
+        },
+        "send_mail": "mysite.mail.send",
+        "verify_email_template": "mysite/email/review_verify",
+        "verify_template": "mysite/reviews/verify.html",
+    }
+"""
+
+from __future__ import annotations
+
+from django.conf import settings
+from django.utils.module_loading import import_string
+
+DEFAULTS = {
+    # One profile per page type. "targets" lists the models ("app_label.model", lower case) an entry of that
+    # profile may hang off; "replies" allows one level of replies under an entry.
+    "profiles": {},
+    # A reviewer whose email is verified and who has this many approved entries skips the queue from then on.
+    # 0 publishes every entry of a verified email at once; None keeps every entry in the queue.
+    "trust_after": 2,
+    # Field limits, in characters.
+    "name_max": 60,
+    "body_min": 2,
+    "body_max": 4000,
+    # Entries per page of the list endpoint.
+    "page_size": 20,
+    # The anti-spam scope (keel_web.antispam counters) and its limits, (count, window seconds).
+    "antispam_scope": "review",
+    "ip_limit": (5, 600),
+    "email_limit": (5, 3600),
+    # The verification link: how long it works, and the shortest gap between two links to one address.
+    "verify_max_age": 60 * 60 * 24 * 7,
+    "verify_resend_seconds": 60 * 10,
+    # The mail sender: a dotted path to a callable taking subject, to, template (a path without extension)
+    # and context. The default renders "<template>.txt" and sends it as plain text with Django's send_mail.
+    "send_mail": "keel_reviews.mail.default_send",
+    "verify_email_template": "keel_reviews/email/verify",
+    # The page the verification link lands on. It gets ok (bool) and reviewer (or None).
+    "verify_template": "keel_reviews/verify.html",
+    # Absolute origin for the link in the email, without a trailing slash. Empty builds it from the request.
+    "site_url": "",
+}
+
+
+def setting(key):
+    """Return ``KEEL_REVIEWS[key]`` or the package default."""
+    return getattr(settings, "KEEL_REVIEWS", {}).get(key, DEFAULTS[key])
+
+
+def profile(name: str) -> dict | None:
+    """One profile with its defaults, or None when the host did not declare it."""
+    raw = setting("profiles").get(name)
+    if raw is None:
+        return None
+    return {"targets": [], "replies": True, **raw}
+
+
+def mail_sender():
+    return import_string(setting("send_mail"))

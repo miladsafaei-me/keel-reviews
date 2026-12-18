@@ -1,0 +1,302 @@
+"""Everything the views, the template tag and the admin share: signed targets, the approved thread, a submission,
+the verification link and moderation.
+
+A page never names its target in the clear. It carries a signed token ("app_label.model|pk|profile"), so a visitor
+can only comment where the host put a form, and only under a profile the host declared for that model.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+
+from django.conf import settings
+from django.contrib.contenttypes.models import ContentType
+from django.core import signing
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from django.db import transaction
+from django.db.models import Count, Q
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.translation import gettext as _
+
+from keel_web import antispam
+
+from .conf import mail_sender, profile as get_profile, setting
+from .models import Entry, Reviewer
+
+log = logging.getLogger(__name__)
+
+TARGET_SALT = "keel_reviews.target"
+VERIFY_SALT = "keel_reviews.verify"
+
+
+class BadTarget(Exception):
+    """The token is missing, tampered, or names a model its profile does not allow."""
+
+
+def _model_key(obj) -> str:
+    return f"{obj._meta.app_label}.{obj._meta.model_name}"
+
+
+def target_token(obj, profile_name: str) -> str:
+    """The signed reference a form and the list endpoint carry for ``obj`` under ``profile_name``."""
+    profile = get_profile(profile_name)
+    if profile is None:
+        raise BadTarget(f"No KEEL_REVIEWS profile named {profile_name!r}")
+    if _model_key(obj) not in profile["targets"]:
+        raise BadTarget(f"Profile {profile_name!r} does not take {_model_key(obj)}")
+    return signing.Signer(salt=TARGET_SALT).sign(f"{_model_key(obj)}|{obj.pk}|{profile_name}")
+
+
+def resolve_target(token: str):
+    """(content type, object id, profile name, profile) for a token, or BadTarget."""
+    try:
+        raw = signing.Signer(salt=TARGET_SALT).unsign(token or "")
+        model_key, object_id, profile_name = raw.split("|")
+    except (signing.BadSignature, ValueError):
+        raise BadTarget("Bad target token")
+    profile = get_profile(profile_name)
+    if profile is None or model_key not in profile["targets"]:
+        raise BadTarget("The target's profile is gone")
+    app_label, model = model_key.split(".")
+    try:
+        content_type = ContentType.objects.get_by_natural_key(app_label, model)
+    except ContentType.DoesNotExist:
+        raise BadTarget("Unknown model")
+    return content_type, object_id, profile_name, profile
+
+
+def _target_filter(content_type, object_id) -> Q:
+    return Q(content_type=content_type, object_id=str(object_id))
+
+
+def approved(content_type, object_id):
+    return Entry.objects.filter(_target_filter(content_type, object_id), status=Entry.APPROVED)
+
+
+def thread(obj, *, newest_first: bool = False, limit: int | None = None) -> tuple[list, int]:
+    """The approved entries of ``obj``: (top-level entries each with ``approved_replies``, count of all of them)."""
+    content_type = ContentType.objects.get_for_model(obj)
+    rows = list(approved(content_type, obj.pk).select_related("reviewer"))
+    replies: dict[int, list] = {}
+    for row in rows:
+        if row.parent_id:
+            replies.setdefault(row.parent_id, []).append(row)
+    top = [row for row in rows if not row.parent_id]
+    if newest_first:
+        top.reverse()
+    for row in top:
+        row.approved_replies = replies.get(row.pk, [])
+    return (top[:limit] if limit else top), len(rows)
+
+
+def serialize(entry: Entry) -> dict:
+    """An entry as the list endpoint sends it. Never carries the email address."""
+    return {
+        "id": entry.pk,
+        "name": entry.display_name,
+        "initials": entry.initials,
+        "body": entry.body,
+        "created": entry.created_at.isoformat(),
+        "verified": entry.reviewer.is_verified,
+        "replies": [serialize(reply) for reply in getattr(entry, "approved_replies", [])],
+    }
+
+
+def page(content_type, object_id, *, number: int = 1, sort: str = "oldest") -> dict:
+    """One page of the approved top-level entries, each with its approved replies."""
+    size = setting("page_size")
+    base = approved(content_type, object_id)
+    top = base.filter(parent__isnull=True).select_related("reviewer")
+    top = top.order_by("-created_at" if sort == "newest" else "created_at")
+    total_top = top.count()
+    pages = max(1, -(-total_top // size))
+    number = min(max(1, number), pages)
+    rows = list(top[(number - 1) * size: number * size])
+    replies: dict[int, list] = {}
+    for reply in base.filter(parent_id__in=[row.pk for row in rows]).select_related("reviewer"):
+        replies.setdefault(reply.parent_id, []).append(reply)
+    for row in rows:
+        row.approved_replies = replies.get(row.pk, [])
+    return {
+        "count": base.count(),
+        "page": number,
+        "pages": pages,
+        "entries": [serialize(row) for row in rows],
+    }
+
+
+def _clean_name(value) -> str:
+    return " ".join(str(value or "").split())[: setting("name_max")]
+
+
+def _ip_hash(ip: str) -> str:
+    return hashlib.sha256(f"{settings.SECRET_KEY}|{ip}".encode()).hexdigest()[:32] if ip else ""
+
+
+def _messages() -> dict:
+    return {
+        "pending": _("Thanks. An editor reads every comment before it appears."),
+        "approved": _("Thanks. Your comment is live."),
+        "verify": _("We sent a link to {email}. Open it to add the Email verified mark to your comments."),
+        "check": _("Check the marked fields."),
+        "closed": _("This page no longer takes comments. Reload it and try again."),
+    }
+
+
+def submit(request) -> tuple[int, dict]:
+    """Take one submission from ``request.POST``. Returns (HTTP status, JSON payload).
+
+    The payload is ``{"ok", "message", "errors", "status"}``: ``errors`` maps a field name to its message
+    (``__all__`` for the whole form), ``status`` is the stored entry's status when ``ok``.
+    """
+    data = request.POST
+    text = _messages()
+    try:
+        content_type, object_id, profile_name, profile = resolve_target(data.get("target"))
+    except BadTarget:
+        return 400, {"ok": False, "message": text["closed"], "errors": {"__all__": text["closed"]}}
+
+    first_name = _clean_name(data.get("first_name"))
+    last_name = _clean_name(data.get("last_name"))
+    email = str(data.get("email", "")).strip().lower()
+    body = str(data.get("body", "")).strip()
+    errors = {}
+    if not first_name:
+        errors["first_name"] = _("Enter your first name.")
+    if not last_name:
+        errors["last_name"] = _("Enter your last name.")
+    try:
+        validate_email(email)
+    except ValidationError:
+        errors["email"] = _("Enter a valid email address.")
+    if len(body) < setting("body_min"):
+        errors["body"] = _("Write your comment.")
+    elif len(body) > setting("body_max"):
+        errors["body"] = _("Keep your comment under {count} characters.").format(count=setting("body_max"))
+
+    parent = None
+    parent_raw = str(data.get("parent", "")).strip()
+    if parent_raw:
+        parent = (
+            approved(content_type, object_id).filter(parent__isnull=True, pk=parent_raw).first()
+            if parent_raw.isdigit() and profile["replies"] else None
+        )
+        if parent is None:
+            errors["__all__"] = _("The comment you are replying to is gone. Reload the page.")
+    if errors:
+        return 400, {"ok": False, "message": errors.get("__all__", text["check"]), "errors": errors}
+
+    ip = antispam.client_ip(request)
+    try:
+        antispam.check_submission(
+            scope=setting("antispam_scope"), ip=ip, email=email,
+            honeypot=data.get("website"), form_token=data.get("form_token"), elapsed=data.get("elapsed"),
+            captcha_answer=data.get("captcha"), captcha_token=data.get("captcha_token"),
+            ip_limit=setting("ip_limit"), email_limit=setting("email_limit"),
+        )
+    except antispam.SpamRejection as exc:
+        return 400, {"ok": False, "message": exc.message, "errors": {exc.field: exc.message}}
+
+    with transaction.atomic():
+        reviewer, _created = Reviewer.objects.select_for_update().get_or_create(
+            email=email, defaults={"first_name": first_name, "last_name": last_name},
+        )
+        if (reviewer.first_name, reviewer.last_name) != (first_name, last_name):
+            reviewer.first_name, reviewer.last_name = first_name, last_name
+            reviewer.save(update_fields=["first_name", "last_name", "updated_at"])
+        if reviewer.blocked:
+            status = Entry.SPAM
+        elif reviewer.is_trusted:
+            status = Entry.APPROVED
+        else:
+            status = Entry.PENDING
+        entry = Entry.objects.create(
+            content_type=content_type, object_id=str(object_id), profile=profile_name, reviewer=reviewer,
+            parent=parent, first_name=first_name, last_name=last_name, body=body, status=status,
+            ip_hash=_ip_hash(ip), approved_at=timezone.now() if status == Entry.APPROVED else None,
+        )
+        if status == Entry.APPROVED:
+            recount([reviewer.pk])
+
+    message = text["approved"] if status == Entry.APPROVED else text["pending"]
+    if not reviewer.is_verified and not reviewer.blocked and send_verification(request, reviewer, entry):
+        message = f"{message} {text['verify'].format(email=email)}"
+    return 200, {"ok": True, "message": message, "errors": {}, "status": "approved" if status == Entry.APPROVED else "pending"}
+
+
+def verify_token(reviewer: Reviewer) -> str:
+    return signing.dumps({"r": reviewer.pk, "e": reviewer.email}, salt=VERIFY_SALT)
+
+
+def verify_url(request, reviewer: Reviewer) -> str:
+    path = reverse("keel_reviews:verify", kwargs={"token": verify_token(reviewer)})
+    origin = setting("site_url")
+    return origin.rstrip("/") + path if origin else request.build_absolute_uri(path)
+
+
+def send_verification(request, reviewer: Reviewer, entry: Entry | None = None) -> bool:
+    """Email the verification link, at most once per ``verify_resend_seconds``. True when a link went out."""
+    now = timezone.now()
+    gap = setting("verify_resend_seconds")
+    if reviewer.verify_sent_at and (now - reviewer.verify_sent_at).total_seconds() < gap:
+        return False
+    target = entry.target if entry is not None else None
+    context = {
+        "first_name": reviewer.first_name,
+        "verify_url": verify_url(request, reviewer),
+        "verify_days": setting("verify_max_age") // 86400,
+        "target_title": str(target) if target is not None else "",
+        "target_url": request.build_absolute_uri(target.get_absolute_url())
+        if target is not None and hasattr(target, "get_absolute_url") else "",
+    }
+    try:
+        mail_sender()(subject=_("Confirm your email address"), to=reviewer.email,
+                      template=setting("verify_email_template"), context=context)
+    except Exception:  # noqa: BLE001 - a mail failure must not lose the comment
+        log.exception("keel_reviews: the verification email to reviewer %s failed", reviewer.pk)
+        return False
+    Reviewer.objects.filter(pk=reviewer.pk).update(verify_sent_at=now)
+    return True
+
+
+def verify(token: str) -> Reviewer | None:
+    """Mark the reviewer of a verification token verified. None when the token is bad, expired or outdated."""
+    try:
+        data = signing.loads(token, salt=VERIFY_SALT, max_age=setting("verify_max_age"))
+    except signing.BadSignature:
+        return None
+    reviewer = Reviewer.objects.filter(pk=data.get("r"), email=data.get("e")).first()
+    if reviewer is None:
+        return None
+    if reviewer.email_verified_at is None:
+        reviewer.email_verified_at = timezone.now()
+        reviewer.save(update_fields=["email_verified_at", "updated_at"])
+    return reviewer
+
+
+def recount(reviewer_ids) -> None:
+    """Store each reviewer's number of approved entries (the trust rule reads it)."""
+    counts = dict(
+        Reviewer.objects.filter(pk__in=list(reviewer_ids))
+        .annotate(n=Count("entries", filter=Q(entries__status=Entry.APPROVED)))
+        .values_list("pk", "n")
+    )
+    for pk, n in counts.items():
+        Reviewer.objects.filter(pk=pk).update(approved_count=n)
+
+
+def moderate(entries, status: str) -> int:
+    """Set ``status`` on every entry of the queryset and keep the reviewers' approved counts true."""
+    rows = list(entries)
+    now = timezone.now()
+    for row in rows:
+        row.status = status
+        row.updated_at = now
+        if status == Entry.APPROVED and row.approved_at is None:
+            row.approved_at = now
+    Entry.objects.bulk_update(rows, ["status", "approved_at", "updated_at"])
+    recount({row.reviewer_id for row in rows})
+    return len(rows)

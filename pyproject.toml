@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "keel-reviews"
+version = "0.1.0"
+description = "Keel Reviews: comments and reviews on any page of a Django site (news, brokers, prop firms, products), with email verification, a trust rule and a moderation queue."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "Milad Safaei" }]
+license = { text = "UNLICENSED" }
+keywords = ["django", "keel", "comments", "reviews", "moderation"]
+dependencies = [
+    "Django>=4.2",
+    # The anti-spam gate (keel_web.antispam) every submission passes.
+    "keel-web>=0.15",
+]
+
+[project.urls]
+Homepage = "https://github.com/miladsafaei-me/keel-reviews"
+
+[tool.hatch.build.targets.wheel]
+# Templates and migrations live inside src/keel_reviews/, so hatchling ships them as package data.
+packages = ["src/keel_reviews"]

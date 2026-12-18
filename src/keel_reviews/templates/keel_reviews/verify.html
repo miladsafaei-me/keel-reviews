@@ -1,0 +1,18 @@
+{% comment %}
+The default verification landing. A host draws its own (KEEL_REVIEWS["verify_template"]) inside its site chrome.
+Data: ok, reviewer.
+{% endcomment %}<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>{% if ok %}Email confirmed{% else %}Link expired{% endif %}</title></head>
+<body>
+<main>
+{% if ok %}
+<h1>Email confirmed</h1>
+<p>Thanks, {{ reviewer.first_name }}. Your comments now carry the Email verified mark.</p>
+{% else %}
+<h1>This link has expired</h1>
+<p>Post a comment again and we will send you a new link.</p>
+{% endif %}
+</main>
+</body>
+</html>
