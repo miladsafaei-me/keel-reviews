@@ -16,7 +16,7 @@ from django.utils.html import format_html, format_html_join
 from django.utils.text import Truncator
 
 from . import services
-from .models import Entry, EntryImage, Reviewer
+from .models import Entry, EntryImage, OfficialReply, Reviewer
 
 
 def _status_action(status: str, label: str):
@@ -29,14 +29,33 @@ def _status_action(status: str, label: str):
     return action
 
 
+class ReportedFilter(admin.SimpleListFilter):
+    title = "reported"
+    parameter_name = "reported"
+
+    def lookups(self, request, model_admin):
+        return [("yes", "Reported by readers")]
+
+    def queryset(self, request, queryset):
+        return queryset.filter(report_count__gt=0) if self.value() == "yes" else queryset
+
+
+class OfficialReplyInline(admin.StackedInline):
+    model = OfficialReply
+    extra = 0
+    max_num = len(OfficialReply.KIND_CHOICES)
+    fields = ("kind", "name", "body")
+
+
 class EntryAdmin(admin.ModelAdmin):
     list_display = ("excerpt", "name", "reviewer_email", "verified", "on_page", "profile", "rating", "pictures",
-                    "status", "created_at")
-    list_filter = ("status", "profile", "rating", "deposit", "created_at")
+                    "proof", "helpful", "reports", "status", "created_at")
+    list_filter = ("status", ReportedFilter, "profile", "rating", "deposit", "created_at")
+    inlines = [OfficialReplyInline]
     search_fields = ("first_name", "last_name", "reviewer__email", "body")
     list_select_related = ("reviewer", "content_type")
     readonly_fields = ("review", "public_pictures", "proof_pictures", "content_type", "object_id", "profile", "reviewer", "parent", "ip_hash",
-                       "created_at", "updated_at", "approved_at")
+                       "proof_verified_at", "imported_from", "created_at", "updated_at", "approved_at")
     fields = ("status", "first_name", "last_name", "body", "best_part", "weakest_part", *readonly_fields)
     date_hierarchy = "created_at"
     list_per_page = 50
@@ -44,7 +63,23 @@ class EntryAdmin(admin.ModelAdmin):
         _status_action(Entry.APPROVED, "Approved"),
         _status_action(Entry.SPAM, "Spam"),
         _status_action(Entry.REJECTED, "Rejected"),
+        "verify_proof",
+        "unverify_proof",
+        "dismiss_reports",
     ]
+
+    @admin.action(description="Proof: mark as verified")
+    def verify_proof(self, request, queryset):
+        chosen, count = queryset.count(), services.set_proof_verified(queryset, True)
+        self.message_user(request, f"Proof verified on {count} of {chosen}. An entry without a proof picture is skipped.")
+
+    @admin.action(description="Proof: remove the verified mark")
+    def unverify_proof(self, request, queryset):
+        self.message_user(request, f"Mark removed from {services.set_proof_verified(queryset, False)}.")
+
+    @admin.action(description="Dismiss the readers' reports")
+    def dismiss_reports(self, request, queryset):
+        self.message_user(request, f"{services.dismiss_reports(queryset)} report(s) dismissed.")
 
     def save_model(self, request, obj, form, change):
         if change and "status" in form.changed_data:
@@ -54,11 +89,23 @@ class EntryAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).annotate(picture_count=Count("images"))
+        return super().get_queryset(request).with_votes().annotate(picture_count=Count("images"))
 
     @admin.display(description="Pictures", ordering="picture_count")
     def pictures(self, obj):
         return obj.picture_count or ""
+
+    @admin.display(description="Proof", boolean=True, ordering="proof_verified_at")
+    def proof(self, obj):
+        return True if obj.proof_verified_at else None
+
+    @admin.display(description="Helpful", ordering="helpful_count")
+    def helpful(self, obj):
+        return obj.helpful_count or ""
+
+    @admin.display(description="Reports", ordering="report_count")
+    def reports(self, obj):
+        return obj.report_count or ""
 
     @admin.display(description="Review")
     def review(self, obj):

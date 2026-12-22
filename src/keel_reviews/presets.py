@@ -37,6 +37,7 @@ BROKER = {
     "best_weakest": True,
     "images": 3,
     "proofs": True,
+    "schema": "Organization",
 }
 
 PROP_FIRM = {
@@ -65,6 +66,7 @@ PROP_FIRM = {
     "best_weakest": True,
     "images": 3,
     "proofs": True,
+    "schema": "Organization",
 }
 
 PRODUCT = {
@@ -83,4 +85,5 @@ PRODUCT = {
     ],
     "best_weakest": True,
     "images": 3,
+    "schema": "SoftwareApplication",
 }

@@ -1,11 +1,13 @@
-"""The three public addresses (urls.py): submit, list and the verification landing.
+"""The four public addresses (urls.py): submit, list, vote and the verification landing.
 
-Submit and list answer JSON and are never cached or indexed. Submit takes no CSRF token: an entry is anonymous (never
+Every answer of all four, an error included, is noindex and never cached. Submit and vote take no CSRF token: both are anonymous (never
 tied to a signed-in session), so a forged post can do no more than any visitor, and the page that holds the form
 can stay cacheable without a cookie. The anti-spam gate (keel_web.antispam) stops the rest.
 """
 
 from __future__ import annotations
+
+from functools import wraps
 
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -21,44 +23,63 @@ from .conf import setting
 NOINDEX = "noindex, nofollow"
 
 
-def _json(payload: dict, status: int = 200) -> JsonResponse:
-    response = JsonResponse(payload, status=status)
-    response["X-Robots-Tag"] = NOINDEX
-    return response
+def noindex(view):
+    """Outermost on every view here, so a refused method carries the header too."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        response = view(*args, **kwargs)
+        response["X-Robots-Tag"] = NOINDEX
+        return response
+
+    return wrapped
 
 
 @csrf_exempt
+@noindex
 @never_cache
 @require_POST
 def submit(request):
     status, payload = services.submit(request)
-    return _json(payload, status)
+    return JsonResponse(payload, status=status)
 
 
+@csrf_exempt
+@noindex
+@never_cache
+@require_POST
+def vote(request, entry_id):
+    status, payload = services.vote(request, entry_id)
+    return JsonResponse(payload, status=status)
+
+
+@noindex
 @never_cache
 @require_GET
 def entries(request):
-    """``?target=<token>&page=<n>&sort=oldest|newest``, plus ``form=1`` for a fresh anti-spam bundle (form token
-    and captcha) when the page holding the form came from a cache."""
+    """``?target=<token>&page=<n>&sort=oldest|newest|highest|lowest|helpful&stars=<1 to 5>&verified=1``,
+    plus ``form=1`` for a fresh anti-spam bundle (form token and captcha) when the page holding the form came from a
+    cache."""
     try:
-        content_type, object_id, _name, _profile = services.resolve_target(request.GET.get("target"))
+        content_type, object_id, _name, profile = services.resolve_target(request.GET.get("target"))
     except services.BadTarget:
-        return _json({"ok": False, "message": "Unknown target."}, 400)
+        return JsonResponse({"ok": False, "message": "Unknown target."}, status=400)
     try:
         number = int(request.GET.get("page", 1))
     except ValueError:
         number = 1
-    sort = "newest" if request.GET.get("sort") == "newest" else "oldest"
-    payload = {"ok": True, **services.page(content_type, object_id, number=number, sort=sort)}
+    stars = request.GET.get("stars")
+    payload = {"ok": True, **services.page(
+        content_type, object_id, profile, number=number, sort=request.GET.get("sort", "oldest"),
+        stars=int(stars) if stars in ("1", "2", "3", "4", "5") else None, verified=request.GET.get("verified") == "1",
+    )}
     if request.GET.get("form") == "1":
         payload["antispam"] = antispam.issue()
-    return _json(payload)
+    return JsonResponse(payload)
 
 
+@noindex
 @never_cache
 def verify(request, token):
     reviewer = services.verify(token)
-    response = render(request, setting("verify_template"), {"ok": reviewer is not None, "reviewer": reviewer},
-                      status=200 if reviewer else 400)
-    response["X-Robots-Tag"] = NOINDEX
-    return response
+    return render(request, setting("verify_template"), {"ok": reviewer is not None, "reviewer": reviewer},
+                  status=200 if reviewer else 400)

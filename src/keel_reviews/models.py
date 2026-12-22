@@ -15,9 +15,11 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.files.base import ContentFile
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.functions import Coalesce
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
+from django.utils.translation import gettext_lazy as _
 
 from . import fields
 from .conf import profile as get_profile, setting
@@ -58,6 +60,18 @@ class Reviewer(models.Model):
         return threshold is not None and self.is_verified and not self.blocked and self.approved_count >= threshold
 
 
+class EntryQuerySet(models.QuerySet):
+    def with_votes(self):
+        """Adds ``helpful_count`` and ``report_count``. Counted from the votes, never stored on the entry: a host that
+        renders its pages again when an entry changes must not do so for every vote."""
+        def votes(kind):
+            rows = EntryVote.objects.filter(entry=models.OuterRef("pk"), kind=kind).order_by().values("entry")
+            return Coalesce(models.Subquery(rows.annotate(n=models.Count("pk")).values("n")), 0,
+                            output_field=models.IntegerField())
+
+        return self.annotate(helpful_count=votes(EntryVote.HELPFUL), report_count=votes(EntryVote.REPORT))
+
+
 class Entry(models.Model):
     """One comment or review on one target. Replies point at an approved top-level entry of the same target."""
 
@@ -89,11 +103,19 @@ class Entry(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     approved_at = models.DateTimeField(null=True, blank=True)
+    proof_verified_at = models.DateTimeField(
+        null=True, blank=True, help_text="When staff looked at the author's proof and found it genuine.")
+    imported_from = models.CharField(
+        max_length=120, blank=True, help_text="The old comment this entry was copied from (app.model:pk).")
+
+    objects = EntryQuerySet.as_manager()
 
     class Meta:
         ordering = ["created_at"]
         verbose_name_plural = "entries"
         indexes = [models.Index(fields=["content_type", "object_id", "status", "created_at"], name="keel_rev_target_idx")]
+        constraints = [models.UniqueConstraint(
+            fields=["imported_from"], condition=~models.Q(imported_from=""), name="keel_rev_import_once")]
 
     def __str__(self):
         return f"{self.display_name}: {self.body[:40]}"
@@ -132,6 +154,48 @@ class Entry(models.Model):
         """The published pictures. ``services`` prefetches them for a thread; proofs are never among them."""
         prefetched = getattr(self, "prefetched_images", None)
         return prefetched if prefetched is not None else list(EntryImage.published.filter(entry=self))
+
+
+class EntryVote(models.Model):
+    """One visitor's "helpful" or "report" on one entry. The visitor is a one-way code of their network address and
+    the entry together, so two votes of one person cannot be linked, and no cookie is needed."""
+
+    HELPFUL, REPORT = "helpful", "report"
+    KIND_CHOICES = [(HELPFUL, "Helpful"), (REPORT, "Report")]
+
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="votes")
+    kind = models.CharField(max_length=7, choices=KIND_CHOICES)
+    voter = models.CharField(max_length=32)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["entry", "kind", "voter"], name="keel_rev_one_vote")]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} on entry {self.entry_id}"
+
+
+class OfficialReply(models.Model):
+    """An answer staff publish under an entry, in a frame of its own: the editorial desk's, or the reviewed company's
+    (which staff paste in after checking who sent it)."""
+
+    EDITOR, COMPANY = "editor", "company"
+    KIND_CHOICES = [(EDITOR, _("Editor's reply")), (COMPANY, _("Company's reply"))]
+
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="official_replies")
+    kind = models.CharField(max_length=7, choices=KIND_CHOICES, default=EDITOR)
+    name = models.CharField(max_length=80, help_text="Who answers, as shown: a desk or the company.")
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        verbose_name_plural = "official replies"
+        constraints = [models.UniqueConstraint(fields=["entry", "kind"], name="keel_rev_one_official")]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} on entry {self.entry_id}"
 
 
 def _image_path(_instance, filename: str) -> str:

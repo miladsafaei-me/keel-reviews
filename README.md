@@ -12,13 +12,13 @@ admin, the anti-spam gate of `keel_web.antispam`.
 **v0.2:** stars, stars per criterion, experience questions, the author's brokers, a
 deposit band, best and weakest part, and pictures (public, or proof for staff only).
 
-Still to come: helpful votes, sorting by score, a summary block, official replies and
-JSON-LD.
+**v0.3:** helpful votes and reports, orders and filters, a summary block, official
+replies, the "Proof verified" mark, JSON-LD, and the import of old keel-cms comments.
 
 ## Install
 
 ```
-keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.2.0
+keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.3.0
 keel-web[antispam] @ git+https://github.com/miladsafaei-me/keel-web@v0.16.0
 ```
 
@@ -34,7 +34,7 @@ KEEL_REVIEWS = {
 ```
 
 ```python
-# urls.py: the three public addresses, at the site root
+# urls.py: the four public addresses, at the site root
 path("", include("keel_reviews.urls")),
 ```
 
@@ -51,11 +51,12 @@ Then `python manage.py migrate keel_reviews`.
 | Address | What |
 |---|---|
 | `POST /api/reviews/submit` | One entry. JSON back: `ok`, `message`, `errors` (field to message, `__all__` for the form), `status` (`pending` or `approved`) |
-| `GET /api/reviews/list?target=&page=&sort=oldest\|newest` | One page of approved entries with their replies, never an email address. `form=1` adds `antispam`, a fresh form token and captcha |
+| `GET /api/reviews/list?target=&page=&sort=&stars=&verified=1` | One page of approved entries with their replies, never an email address. `sort`: `oldest` (default), `newest`, `highest`, `lowest`, `helpful`. `stars` (1 to 5) and `verified` narrow the entries; `matches` counts those, `count` and `summary` describe all. `form=1` adds `antispam`, a fresh form token and captcha |
+| `POST /api/reviews/<id>/vote` | `kind=helpful` (`on=0` takes it back) or `kind=report`. JSON back: `ok`, `message` and, for a helpful vote, `on` and `helpful`, the new count |
 | `/reviews/verify/<token>` | The link in the verification email. Renders `verify_template` with `ok` and `reviewer` |
 
-Every answer is `no-cache` and `X-Robots-Tag: noindex, nofollow`. Submit takes no CSRF
-token: an entry is anonymous, so the page holding the form can stay cacheable.
+Every answer, an error included, is `no-cache` and `X-Robots-Tag: noindex, nofollow`.
+Keep all four out of the sitemap. Submit and vote take no CSRF token: both are anonymous, so the page holding the form can stay cacheable.
 
 ## The form
 
@@ -128,6 +129,35 @@ public ones and their thumbnails to the media storage (`<image_dir>/<year>/<mont
 moderating it away, or deleting it, deletes the files. The web server must accept a
 body of `images` times `image_max_mb` (16 MB with the presets).
 
+## Votes, summary, official replies
+
+- **Votes.** One "helpful" and one report per network address and entry, kept as a one-way
+  code that differs per entry, so no cookie is set. `entry.helpful_count` is counted from
+  the votes. A host that caches pages by a digest of the content tables leaves `EntryVote`
+  out of it, or every vote renders its pages again.
+- **Reports** reach staff only: a column and a "reported" filter in the queue, and an action
+  that dismisses them. No number of reports hides an entry by itself.
+- **Order and filters.** The demo sorts and filters the entries already in the page, so no
+  address changes. The list endpoint takes the same orders for a page that loads in parts.
+- **Summary.** `reviews.summary`: `rated`, `average` (None without stars), `stars` (5 down to
+  1 with `count` and `percent`) and `criteria` (`label`, `average`).
+- **Official reply.** Written on the entry's page in the admin, at most one from the editors
+  and one from the company: `entry.official_replies.all` (`name`, `get_kind_display`, `body`).
+- **Proof verified.** An admin action, only for an entry that carries a proof picture:
+  `entry.proof_verified_at`.
+- **JSON-LD.** A profile's `schema` names the schema.org type (`BROKER` and `PROP_FIRM`:
+  `Organization`, `PRODUCT`: `SoftwareApplication`, `NEWS`: none). Merge `reviews.schema`
+  (`aggregateRating`, `review`) into the node the page already has. A page without one draws it
+  whole: `{% keel_reviews_jsonld item "broker" reviews url=page_url %}`. Google shows no stars
+  for an organisation rated on its own site, and wants `offers` on a software application.
+
+## Old comments
+
+`manage.py keel_reviews_import` copies keel-cms's `Comment` and `NewsComment` (or any model of
+the same shape, `--source blog.comment:post`) into entries, with their dates, status and
+authors. It writes nothing without `--apply`, never changes the old rows, and a second run
+copies only what is new.
+
 ## Moderation and trust
 
 A new entry waits as `pending`. The first submission from an unverified address
@@ -153,6 +183,7 @@ reviewer's approved count true; the admin actions use it.
 | `image_max_mb`, `image_max_side`, `image_max_pixels`, `image_dir` | `5`, `1600`, 50 million, `"reviews"` | Picture limits and folder |
 | `page_size` | `20` | Top-level entries per list page |
 | `antispam_scope`, `ip_limit`, `email_limit` | `"review"`, `(5, 600)`, `(5, 3600)` | The gate's counters |
+| `vote_limit` | `(30, 600)` | Votes and reports per address, over all entries |
 | `verify_max_age`, `verify_resend_seconds` | 7 days, 10 minutes | The verification link |
 | `send_mail` | `keel_reviews.mail.default_send` | Dotted path to a callable taking `subject`, `to`, `template` (no extension), `context` |
 | `verify_email_template` | `keel_reviews/email/verify` | The email; the default sender renders `<template>.txt` |

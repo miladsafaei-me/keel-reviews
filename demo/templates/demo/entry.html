@@ -1,11 +1,12 @@
 {% comment %}
-One entry: who, stars, what they traded, the text, pictures, best and weakest part, criteria. Data: entry, can_reply.
+One entry: who, stars, what they traded, the text, pictures, best and weakest part, criteria, the vote and report buttons, official replies. Data: entry, can_reply.
 {% endcomment %}
 <article class="demo-entry" id="demo-entry-{{ entry.pk }}">
   <header class="demo-entry__head">
     <span class="demo-entry__avatar" aria-hidden="true">{{ entry.initials }}</span>
     <h3 class="demo-entry__name">{{ entry.display_name }}</h3>
     {% if entry.reviewer.is_verified %}<span class="demo-entry__verified">Email verified</span>{% endif %}
+    {% if entry.proof_verified_at %}<span class="demo-entry__verified">Proof verified</span>{% endif %}
     <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"M j, Y" }}</time>
   </header>
   {% if entry.rating %}<p class="demo-entry__rating"><span class="demo-entry__stars" style="--score: {{ entry.rating }}" aria-hidden="true"></span> <strong>{{ entry.rating }} of 5</strong></p>{% endif %}
@@ -33,5 +34,16 @@ One entry: who, stars, what they traded, the text, pictures, best and weakest pa
     {% for row in entry.criteria %}<div><dt>{{ row.label }}</dt><dd><span class="demo-entry__bar" style="--score: {{ row.score }}" aria-hidden="true"></span>{{ row.score }} of 5</dd></div>{% endfor %}
   </dl>
   {% endif %}
-  {% if can_reply %}<button type="button" class="demo-link" data-demo-reply="{{ entry.pk }}" data-demo-name="{{ entry.display_name }}">Reply</button>{% endif %}
+  <footer class="demo-entry__actions" data-demo-vote="{% url 'keel_reviews:vote' entry.pk %}">
+    <button type="button" class="demo-link" data-demo-helpful aria-pressed="false">Helpful (<span data-demo-count>{{ entry.helpful_count }}</span>)</button>
+    {% if can_reply %}<button type="button" class="demo-link" data-demo-reply="{{ entry.pk }}" data-demo-name="{{ entry.display_name }}">Reply</button>{% endif %}
+    <button type="button" class="demo-link" data-demo-report>Report</button>
+    <span role="status" data-demo-vote-status></span>
+  </footer>
+  {% for reply in entry.official_replies.all %}
+  <section class="demo-official" aria-label="{{ reply.get_kind_display }}">
+    <p class="demo-official__head"><strong>{{ reply.name }}</strong> <span>{{ reply.get_kind_display }}</span> <time datetime="{{ reply.created_at|date:'c' }}">{{ reply.created_at|date:"M j, Y" }}</time></p>
+    <p class="demo-entry__text">{{ reply.body|linebreaksbr }}</p>
+  </section>
+  {% endfor %}
 </article>

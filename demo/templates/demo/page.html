@@ -9,6 +9,7 @@ profile. A host copies it, renames demo- to its own prefix and moves the styles 
   <title>{{ item }}: {{ profile }} profile</title>
   <link rel="stylesheet" href="{% static 'demo/demo.css' %}">
   <script src="{% static 'demo/demo.js' %}" defer></script>
+  {% keel_reviews_jsonld item profile reviews %}
 </head>
 <body>
 <main class="demo-page">
@@ -16,8 +17,17 @@ profile. A host copies it, renames demo- to its own prefix and moves the styles 
   <h1>{{ item }}</h1>
   <section id="demo-reviews" aria-labelledby="demo-reviews-title">
     <h2 id="demo-reviews-title">{{ reviews.count }} review{{ reviews.count|pluralize }}</h2>
-    <ol class="demo-list">
-      {% for entry in reviews.entries %}<li>{% include "demo/entry.html" with can_reply=True %}
+    {% if reviews.summary.rated %}{% include "demo/summary.html" with summary=reviews.summary %}{% endif %}
+    {% if reviews.entries|length > 1 %}
+    <div class="demo-tools" role="group" aria-label="Sort and filter" data-demo-tools hidden>
+      <label class="demo-field"><span class="demo-label">Sort by</span><select class="demo-input" data-demo-sort><option value="newest">Newest</option>{% if reviews.summary.rated %}<option value="highest">Highest rating</option><option value="lowest">Lowest rating</option>{% endif %}<option value="helpful">Most helpful</option></select></label>
+      {% if reviews.summary.rated %}<label class="demo-field"><span class="demo-label">Stars</span><select class="demo-input" data-demo-stars><option value="">All</option>{% for row in reviews.summary.stars %}<option value="{{ row.star }}">{{ row.star }} star{{ row.star|pluralize }}</option>{% endfor %}</select></label>{% endif %}
+      <label class="demo-brokers__item"><input type="checkbox" data-demo-verified>Verified email only</label>
+    </div>
+    <p role="status" data-demo-none hidden>No review matches.</p>
+    {% endif %}
+    <ol class="demo-list" data-demo-entries>
+      {% for entry in reviews.entries %}<li data-demo-rating="{{ entry.rating|default:0 }}" data-demo-time="{{ entry.created_at|date:'U' }}" data-demo-votes="{{ entry.helpful_count }}"{% if entry.reviewer.is_verified %} data-demo-is-verified{% endif %}>{% include "demo/entry.html" with can_reply=True %}
         {% if entry.approved_replies %}<ol class="demo-list demo-list--replies">{% for entry in entry.approved_replies %}<li>{% include "demo/entry.html" with can_reply=False %}</li>{% endfor %}</ol>{% endif %}</li>
       {% endfor %}
     </ol>

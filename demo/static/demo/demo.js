@@ -1,4 +1,5 @@
-/* The reference script of the review form: the anti-spam bundle, conditional questions, picture limits, replies. */
+/* The reference script of the review form: the anti-spam bundle, conditional questions, picture limits, replies,
+   the order and filters of the list, votes and reports. */
 (function () {
   "use strict";
   var form = document.querySelector("[data-demo-form]");
@@ -84,6 +85,61 @@
     var button = event.target.closest("[data-demo-reply]");
     if (button) { reply(button.dataset.demoReply, button.dataset.demoName); field("body").focus(); }
     if (event.target.closest("[data-demo-cancel]")) reply("", "");
+  });
+
+  /* Order and filters work on the entries already in the page, so they make no address. No stars comes last. */
+  var tools = document.querySelector("[data-demo-tools]");
+  if (tools) {
+    var list = document.querySelector("[data-demo-entries]");
+    var value = function (item, name) { return Number(item.getAttribute("data-demo-" + name)); };
+    var orders = {
+      newest: function () { return 0; },
+      highest: function (a, b) { return value(b, "rating") - value(a, "rating"); },
+      lowest: function (a, b) { return (value(a, "rating") || 6) - (value(b, "rating") || 6); },
+      helpful: function (a, b) { return value(b, "votes") - value(a, "votes"); }
+    };
+    tools.hidden = false;
+    tools.addEventListener("change", function () {
+      var stars = tools.querySelector("[data-demo-stars]");
+      var verified = tools.querySelector("[data-demo-verified]").checked;
+      var order = orders[tools.querySelector("[data-demo-sort]").value];
+      var shown = 0;
+      Array.from(list.children)
+        .sort(function (a, b) { return order(a, b) || value(b, "time") - value(a, "time"); })
+        .forEach(function (item) {
+          item.hidden = Boolean(stars && stars.value && item.dataset.demoRating !== stars.value) ||
+            (verified && !item.hasAttribute("data-demo-is-verified"));
+          if (!item.hidden) shown += 1;
+          list.appendChild(item);
+        });
+      document.querySelector("[data-demo-none]").hidden = shown > 0;
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-demo-helpful], [data-demo-report]");
+    if (!button) return;
+    var box = button.closest("[data-demo-vote]");
+    var helpful = button.hasAttribute("data-demo-helpful");
+    var data = new FormData();
+    data.append("kind", helpful ? "helpful" : "report");
+    data.append("on", helpful && button.getAttribute("aria-pressed") === "true" ? "0" : "1");
+    button.disabled = true;
+    fetch(box.dataset.demoVote, { method: "POST", body: data })
+      .then(function (response) { return response.json(); })
+      .then(function (answer) {
+        box.querySelector("[data-demo-vote-status]").textContent = answer.message;
+        button.disabled = answer.ok && !helpful;
+        if (!answer.ok || !helpful) return;
+        button.setAttribute("aria-pressed", String(answer.on));
+        box.querySelector("[data-demo-count]").textContent = answer.helpful;
+        var item = box.closest("[data-demo-votes]");
+        if (item && !box.closest(".demo-list--replies")) item.setAttribute("data-demo-votes", answer.helpful);
+      })
+      .catch(function () {
+        button.disabled = false;
+        box.querySelector("[data-demo-vote-status]").textContent = "No connection. Try again in a minute.";
+      });
   });
   refresh();
   arm();

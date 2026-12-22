@@ -1,0 +1,14 @@
+{% comment %}
+Average, count, how many gave each star, and each criterion's average. Data: summary (reviews.summary).
+{% endcomment %}
+<section class="demo-summary" aria-label="Ratings in short">
+  <p class="demo-summary__average"><strong>{{ summary.average }}</strong> <span class="demo-entry__stars" style="--score: {{ summary.average|stringformat:'.1f' }}" aria-hidden="true"></span> <span>out of 5, from {{ summary.rated }} rating{{ summary.rated|pluralize }}</span></p>
+  <dl class="demo-summary__stars">
+    {% for row in summary.stars %}<div><dt>{{ row.star }} star{{ row.star|pluralize }}</dt><dd><span class="demo-summary__bar" style="--percent: {{ row.percent }}%" aria-hidden="true"></span>{{ row.count }}</dd></div>{% endfor %}
+  </dl>
+  {% if summary.criteria %}
+  <dl class="demo-summary__criteria">
+    {% for row in summary.criteria %}<div><dt>{{ row.label }}</dt><dd><strong>{{ row.average }}</strong> of 5</dd></div>{% endfor %}
+  </dl>
+  {% endif %}
+</section>

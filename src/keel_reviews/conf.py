@@ -53,6 +53,8 @@ DEFAULTS = {
     "antispam_scope": "review",
     "ip_limit": (5, 600),
     "email_limit": (5, 3600),
+    # Helpful votes and reports one network address may send, over all entries, (count, window seconds).
+    "vote_limit": (30, 600),
     # The verification link: how long it works, and the shortest gap between two links to one address.
     "verify_max_age": 60 * 60 * 24 * 7,
     "verify_resend_seconds": 60 * 10,
@@ -86,6 +88,8 @@ PROFILE_DEFAULTS = {
     # Pictures per entry, 0 for none. "proofs" lets the author mark some of them staff only.
     "images": 0,
     "proofs": False,
+    # The schema.org type of the target, for AggregateRating and Review in JSON-LD. None (news, articles) writes none.
+    "schema": None,
 }
 
 

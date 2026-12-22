@@ -8,6 +8,7 @@ can only comment where the host put a form, and only under a profile the host de
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import logging
 
 from django.conf import settings
@@ -16,7 +17,7 @@ from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -25,12 +26,22 @@ from keel_web import antispam
 
 from . import fields
 from .conf import mail_sender, profile as get_profile, setting
-from .models import Entry, EntryImage, Reviewer
+from .models import Entry, EntryImage, EntryVote, Reviewer
 
 log = logging.getLogger(__name__)
 
 TARGET_SALT = "keel_reviews.target"
 VERIFY_SALT = "keel_reviews.verify"
+
+# The orders the list endpoint takes. An entry without stars comes last in both star orders.
+SORTS = {
+    "oldest": ("created_at",),
+    "newest": ("-created_at",),
+    "highest": (F("rating").desc(nulls_last=True), "-created_at"),
+    "lowest": (F("rating").asc(nulls_last=True), "-created_at"),
+    "helpful": ("-helpful_count", "-created_at"),
+}
+SCHEMA_REVIEWS = 10
 
 
 class BadTarget(Exception):
@@ -79,8 +90,8 @@ def approved(content_type, object_id):
 
 def _with_card_data(entries):
     """The queryset with everything a card reads, so a thread costs the same queries whatever its length."""
-    return entries.select_related("reviewer").prefetch_related(
-        Prefetch("images", queryset=EntryImage.published.all(), to_attr="prefetched_images"))
+    return entries.with_votes().select_related("reviewer").prefetch_related(
+        Prefetch("images", queryset=EntryImage.published.all(), to_attr="prefetched_images"), "official_replies")
 
 
 def thread(obj, *, newest_first: bool = False, limit: int | None = None) -> tuple[list, int]:
@@ -97,6 +108,52 @@ def thread(obj, *, newest_first: bool = False, limit: int | None = None) -> tupl
     for row in top:
         row.approved_replies = replies.get(row.pk, [])
     return (top[:limit] if limit else top), len(rows)
+
+
+def summary(entries, profile) -> dict:
+    """The block above a list of reviews: how many carry stars, their average, the count per star from 5 down to 1,
+    and each criterion's average. ``entries`` are the approved top-level ones; ``average`` is None without stars."""
+    ratings, scores = [], {}
+    for entry in entries:
+        if entry.rating:
+            ratings.append(entry.rating)
+        for key, score in entry.scores.items():
+            scores.setdefault(key, []).append(score)
+    rated = len(ratings)
+    return {
+        "rated": rated,
+        "average": round(sum(ratings) / rated, 1) if rated else None,
+        "stars": [
+            {"star": star, "count": ratings.count(star), "percent": round(100 * ratings.count(star) / rated) if rated else 0}
+            for star in reversed(fields.STARS)
+        ],
+        "criteria": [
+            {"key": key, "label": str(label), "average": round(sum(scores[key]) / len(scores[key]), 1)}
+            for key, label in profile["criteria"] if key in scores
+        ],
+    }
+
+
+def schema(entries, numbers: dict, profile) -> dict | None:
+    """The ``aggregateRating`` and ``review`` properties for the host's own JSON-LD node of the target, from what the
+    page shows (``numbers`` is ``summary``). None without stars, or when the profile names no schema type (news)."""
+    if not profile["schema"] or not numbers["rated"]:
+        return None
+    scale = {"bestRating": 5, "worstRating": 1}
+    return {
+        "aggregateRating": {"@type": "AggregateRating", "ratingValue": numbers["average"],
+                            "reviewCount": numbers["rated"], **scale},
+        "review": [
+            {
+                "@type": "Review",
+                "author": {"@type": "Person", "name": entry.display_name},
+                "datePublished": entry.created_at.date().isoformat(),
+                "reviewBody": entry.body,
+                "reviewRating": {"@type": "Rating", "ratingValue": entry.rating, **scale},
+            }
+            for entry in [entry for entry in entries if entry.rating][:SCHEMA_REVIEWS]
+        ],
+    }
 
 
 def serialize(entry: Entry) -> dict:
@@ -119,17 +176,31 @@ def serialize(entry: Entry) -> dict:
             {"url": image.file.url, "thumb": image.thumb.url, "width": image.width, "height": image.height}
             for image in entry.shown_images
         ],
+        "proof_verified": entry.proof_verified_at is not None,
+        "helpful": entry.helpful_count,
+        "official": [
+            {"kind": reply.kind, "label": str(reply.get_kind_display()), "name": reply.name, "body": reply.body,
+             "created": reply.created_at.isoformat()}
+            for reply in entry.official_replies.all()
+        ],
         "replies": [serialize(reply) for reply in getattr(entry, "approved_replies", [])],
     }
 
 
-def page(content_type, object_id, *, number: int = 1, sort: str = "oldest") -> dict:
-    """One page of the approved top-level entries, each with its approved replies."""
+def page(content_type, object_id, profile, *, number: int = 1, sort: str = "oldest", stars: int | None = None,
+         verified: bool = False) -> dict:
+    """One page of the approved top-level entries, each with its approved replies. ``stars`` and ``verified`` narrow
+    the entries; ``count`` and ``summary`` always describe all of them, ``matches`` the narrowed ones."""
     size = setting("page_size")
     base = approved(content_type, object_id)
-    top = _with_card_data(base.filter(parent__isnull=True))
-    top = top.order_by("-created_at" if sort == "newest" else "created_at")
+    every_top = base.filter(parent__isnull=True)
+    top = every_top
+    if stars:
+        top = top.filter(rating=stars)
+    if verified:
+        top = top.filter(reviewer__email_verified_at__isnull=False)
     total_top = top.count()
+    top = _with_card_data(top).order_by(*SORTS.get(sort, SORTS["oldest"]))
     pages = max(1, -(-total_top // size))
     number = min(max(1, number), pages)
     rows = list(top[(number - 1) * size: number * size])
@@ -140,6 +211,8 @@ def page(content_type, object_id, *, number: int = 1, sort: str = "oldest") -> d
         row.approved_replies = replies.get(row.pk, [])
     return {
         "count": base.count(),
+        "matches": total_top,
+        "summary": summary(every_top.only("rating", "scores"), profile),
         "page": number,
         "pages": pages,
         "entries": [serialize(row) for row in rows],
@@ -334,3 +407,59 @@ def moderate(entries, status: str) -> int:
     for image in EntryImage.objects.filter(entry__in=[row.pk for row in rows], kind=EntryImage.PUBLIC).iterator():
         image.publish() if status == Entry.APPROVED else image.unpublish()
     return len(rows)
+
+
+def set_proof_verified(entries, verified: bool) -> int:
+    """Put the "Proof verified" mark on the entries that carry a proof picture, or take it off. Returns how many
+    entries it reached; one without a proof is left alone, so the mark always has something behind it."""
+    if verified:
+        entries = entries.filter(pk__in=EntryImage.objects.filter(kind=EntryImage.PROOF).values("entry"))
+    ids = list(entries.values_list("pk", flat=True))
+    return Entry.objects.filter(pk__in=ids).update(
+        proof_verified_at=timezone.now() if verified else None, updated_at=timezone.now())
+
+
+def _voter(ip: str, entry_id: int) -> str:
+    """The visitor as a one-way code that is different on every entry. An IPv6 home owns a whole /64, so the code is
+    made from that part; otherwise one person could vote without end."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ""
+    if address.version == 6:
+        mapped = address.ipv4_mapped
+        address = mapped or ipaddress.ip_network((address, 64), strict=False).network_address
+    return hashlib.sha256(f"{settings.SECRET_KEY}|vote|{entry_id}|{address}".encode()).hexdigest()[:32]
+
+
+def vote(request, entry_id: int) -> tuple[int, dict]:
+    """Take one "helpful" or "report" from ``request.POST``: ``kind``, and ``on=0`` to take a helpful vote back.
+    Returns (HTTP status, JSON payload)."""
+    kind, on = request.POST.get("kind"), request.POST.get("on") != "0"
+    refused = {"ok": False, "message": _("That did not work. Reload the page and try again.")}
+    # Browsers name the page a request comes from; another site must not vote with its visitors.
+    if request.headers.get("Sec-Fetch-Site") == "cross-site":
+        return 403, refused
+    entry = Entry.objects.filter(pk=entry_id, status=Entry.APPROVED).first()
+    ip = antispam.client_ip(request)
+    voter = _voter(ip, entry_id)
+    if entry is None or not voter or kind not in dict(EntryVote.KIND_CHOICES):
+        return 400, refused
+    try:
+        antispam.rate_limit_ip("review-vote", ip, *setting("vote_limit"),
+                               _("That is a lot of votes. Wait a few minutes and try again."))
+    except antispam.SpamRejection as exc:
+        return 429, {"ok": False, "message": exc.message}
+    if on:
+        EntryVote.objects.get_or_create(entry=entry, kind=kind, voter=voter)
+    elif kind == EntryVote.HELPFUL:
+        EntryVote.objects.filter(entry=entry, kind=kind, voter=voter).delete()
+    if kind == EntryVote.REPORT:
+        return 200, {"ok": True, "message": _("Thanks. An editor will look at it.")}
+    return 200, {"ok": True, "message": "", "on": on,
+                 "helpful": EntryVote.objects.filter(entry=entry, kind=EntryVote.HELPFUL).count()}
+
+
+def dismiss_reports(entries) -> int:
+    """Drop the reports of the entries an editor looked at and kept."""
+    return EntryVote.objects.filter(entry__in=entries.values("pk"), kind=EntryVote.REPORT).delete()[0]
