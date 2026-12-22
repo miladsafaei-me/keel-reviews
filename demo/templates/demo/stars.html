@@ -1,0 +1,9 @@
+{% comment %}
+A star scale of five radio buttons. Data: name, label, required, stars, hint.
+{% endcomment %}
+<fieldset class="demo-stars" data-demo-top-only>
+  <legend class="demo-label">{{ label }}{% if not required %} <span class="demo-optional">optional</span>{% endif %}</legend>
+  <div class="demo-stars__row">
+    {% for star in stars %}<label class="demo-stars__star"><input type="radio" name="{{ name }}" value="{{ star }}"{% if required %} required{% endif %}><span aria-hidden="true">★</span><span class="demo-sr">{{ star }} star{{ star|pluralize }}</span></label>{% endfor %}
+  </div>
+</fieldset>

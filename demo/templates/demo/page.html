@@ -1,0 +1,71 @@
+{% comment %}
+The reference markup of a review section. Every field is drawn from reviews.form, so one template serves every
+profile. A host copies it, renames demo- to its own prefix and moves the styles into its own tokens.
+{% endcomment %}
+{% load static keel_reviews %}{% keel_reviews_thread item profile newest_first=True as reviews %}{% with form=reviews.form %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ item }}: {{ profile }} profile</title>
+  <link rel="stylesheet" href="{% static 'demo/demo.css' %}">
+  <script src="{% static 'demo/demo.js' %}" defer></script>
+</head>
+<body>
+<main class="demo-page">
+  <nav class="demo-nav" aria-label="Profiles">{% for name in profiles %}<a href="{% url 'demo' name %}"{% if name == profile %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</nav>
+  <h1>{{ item }}</h1>
+  <section id="demo-reviews" aria-labelledby="demo-reviews-title">
+    <h2 id="demo-reviews-title">{{ reviews.count }} review{{ reviews.count|pluralize }}</h2>
+    <ol class="demo-list">
+      {% for entry in reviews.entries %}<li>{% include "demo/entry.html" with can_reply=True %}
+        {% if entry.approved_replies %}<ol class="demo-list demo-list--replies">{% for entry in entry.approved_replies %}<li>{% include "demo/entry.html" with can_reply=False %}</li>{% endfor %}</ol>{% endif %}</li>
+      {% endfor %}
+    </ol>
+    <form class="demo-form" method="post" action="{% url 'keel_reviews:submit' %}" data-demo-form data-demo-list="{% url 'keel_reviews:list' %}" novalidate aria-labelledby="demo-form-title">
+      <h2 id="demo-form-title">Write a review</h2>
+      <p class="demo-form__replying" data-demo-replying hidden><span data-demo-replying-text></span> <button type="button" class="demo-link" data-demo-cancel>Cancel reply</button></p>
+      <input type="hidden" name="target" value="{{ reviews.target }}">
+      <input type="hidden" name="parent"><input type="hidden" name="form_token"><input type="hidden" name="captcha_token"><input type="hidden" name="elapsed">
+      <p class="demo-sr" aria-hidden="true"><label>Website <input name="website" tabindex="-1" autocomplete="off"></label></p>
+      {% if form.rating %}{% if form.rating == "required" %}{% include "demo/stars.html" with name="rating" label="Overall" required=True stars=form.stars %}{% else %}{% include "demo/stars.html" with name="rating" label="Overall" stars=form.stars %}{% endif %}{% endif %}
+      {% if form.criteria %}<div class="demo-form__grid" data-demo-top-only>{% for row in form.criteria %}{% include "demo/stars.html" with name=row.name label=row.label stars=form.stars required=False %}{% endfor %}</div>{% endif %}
+      <div class="demo-form__grid">
+        <p class="demo-field"><label class="demo-label" for="demo-first">First name</label><input class="demo-input" id="demo-first" name="first_name" autocomplete="given-name" maxlength="60" required></p>
+        <p class="demo-field"><label class="demo-label" for="demo-last">Last name</label><input class="demo-input" id="demo-last" name="last_name" autocomplete="family-name" maxlength="60" required></p>
+        <p class="demo-field demo-field--wide"><label class="demo-label" for="demo-email">Email, never shown</label><input class="demo-input" id="demo-email" name="email" type="email" autocomplete="email" required></p>
+        {% for question in form.questions %}
+        <p class="demo-field" data-demo-top-only{% if question.when_name %} data-demo-when="{{ question.when_name }}" data-demo-when-value="{{ question.when_value }}"{% endif %}><label class="demo-label" for="demo-{{ question.name }}">{{ question.label }}{% if not question.required %} <span class="demo-optional">optional</span>{% endif %}</label>
+          {% if question.type == "number" %}<input class="demo-input" id="demo-{{ question.name }}" name="{{ question.name }}" type="number" inputmode="numeric" min="{{ question.min }}" max="{{ question.max }}"{% if question.required %} required{% endif %}>
+          {% else %}<select class="demo-input" id="demo-{{ question.name }}" name="{{ question.name }}"{% if question.required %} required{% endif %}><option value="">Choose</option>{% for key, label in question.choices %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>{% endif %}</p>
+        {% endfor %}
+        {% if form.deposit %}<p class="demo-field" data-demo-top-only><label class="demo-label" for="demo-deposit">Deposited in total <span class="demo-optional">optional</span></label><select class="demo-input" id="demo-deposit" name="deposit"><option value="">Choose</option>{% for key, label in form.deposit %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></p>{% endif %}
+      </div>
+      {% if form.broker_other %}
+      <fieldset class="demo-brokers" data-demo-top-only>
+        <legend class="demo-label">Brokers you have an account with <span class="demo-optional">optional</span></legend>
+        <div class="demo-brokers__list">{% for key, label in form.brokers %}<label class="demo-brokers__item"><input type="checkbox" name="brokers" value="{{ key }}">{{ label }}</label>{% endfor %}</div>
+        <p class="demo-field"><label class="demo-label" for="demo-broker-other">Another broker</label><input class="demo-input" id="demo-broker-other" name="broker_other" maxlength="60"></p>
+      </fieldset>
+      {% endif %}
+      <p class="demo-field"><label class="demo-label" for="demo-body">Your review</label><textarea class="demo-input" id="demo-body" name="body" rows="5" maxlength="4000" required></textarea></p>
+      {% if form.best_weakest %}
+      <div class="demo-form__grid" data-demo-top-only>
+        <p class="demo-field"><label class="demo-label" for="demo-best">Best part <span class="demo-optional">optional</span></label><input class="demo-input" id="demo-best" name="best_part" maxlength="{{ form.part_max }}"></p>
+        <p class="demo-field"><label class="demo-label" for="demo-weakest">Weakest part <span class="demo-optional">optional</span></label><input class="demo-input" id="demo-weakest" name="weakest_part" maxlength="{{ form.part_max }}"></p>
+      </div>
+      {% endif %}
+      {% if form.images %}
+      <div class="demo-form__grid" data-demo-top-only data-demo-pictures data-demo-max="{{ form.images.max }}" data-demo-max-mb="{{ form.images.max_mb }}">
+        <p class="demo-field"><label class="demo-label" for="demo-images">Pictures for the page <span class="demo-optional">optional</span></label><input class="demo-input" id="demo-images" name="images" type="file" accept="{{ form.images.accept }}" multiple></p>
+        {% if form.images.proofs %}<p class="demo-field"><label class="demo-label" for="demo-proofs">Proof, seen by our staff only <span class="demo-optional">optional</span></label><input class="demo-input" id="demo-proofs" name="proofs" type="file" accept="{{ form.images.accept }}" multiple></p>{% endif %}
+        <p class="demo-form__note demo-field--wide">Up to {{ form.images.max }} pictures in all, {{ form.images.max_mb }} MB each.</p>
+      </div>
+      {% endif %}
+      <p class="demo-field"><label class="demo-label" for="demo-captcha">Quick check: what is the answer?</label><span class="demo-form__sum" data-demo-sum></span><input class="demo-input demo-form__answer" id="demo-captcha" name="captcha" inputmode="numeric" autocomplete="off" maxlength="3" required></p>
+      <button class="demo-button" type="submit">Send</button>
+      <p class="demo-form__status" role="status"></p>
+    </form>
+  </section>
+</main>
+</body>
+</html>{% endwith %}

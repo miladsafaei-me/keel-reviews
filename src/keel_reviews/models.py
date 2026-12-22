@@ -6,12 +6,21 @@ both work. The profile names the page type ("news", "broker", "prop_firm", ...) 
 
 from __future__ import annotations
 
+import io
+import uuid
+
 from django.conf import settings
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.core.files.base import ContentFile
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+from django.db.models.signals import post_delete
+from django.dispatch import receiver
+from django.utils import timezone
 
-from .conf import setting
+from . import fields
+from .conf import profile as get_profile, setting
 
 
 class Reviewer(models.Model):
@@ -64,6 +73,17 @@ class Entry(models.Model):
     first_name = models.CharField(max_length=60)
     last_name = models.CharField(max_length=60)
     body = models.TextField()
+    # What the profile asks beside the text (fields.py). Criteria and answers are stored by key; their labels come
+    # from the profile, so a label can change without touching rows. Brokers keep the label they were chosen under.
+    rating = models.PositiveSmallIntegerField(
+        null=True, blank=True, db_index=True, validators=[MinValueValidator(1), MaxValueValidator(5)])
+    scores = models.JSONField(default=dict, blank=True)
+    answers = models.JSONField(default=dict, blank=True)
+    brokers = models.JSONField(default=list, blank=True)
+    broker_other = models.CharField(max_length=60, blank=True)
+    deposit = models.CharField(max_length=20, blank=True)
+    best_part = models.CharField(max_length=300, blank=True)
+    weakest_part = models.CharField(max_length=300, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING, db_index=True)
     ip_hash = models.CharField(max_length=32, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -87,3 +107,98 @@ class Entry(models.Model):
     @property
     def initials(self) -> str:
         return (self.first_name.strip()[:1] + self.last_name.strip()[:1]).upper()
+
+    @property
+    def criteria(self) -> list[dict]:
+        """The scored criteria: dicts of key, label and score."""
+        return fields.criteria_of(self.scores, get_profile(self.profile))
+
+    @property
+    def facts(self) -> list[dict]:
+        """The answered experience questions: dicts of key, label and value."""
+        return fields.facts_of(self.answers, get_profile(self.profile))
+
+    @property
+    def trades_with(self) -> list[str]:
+        """The names of the brokers the author has accounts with, the typed one last."""
+        return [row["label"] for row in self.brokers] + ([self.broker_other] if self.broker_other else [])
+
+    @property
+    def deposit_label(self) -> str:
+        return dict(fields.deposit_choices()).get(self.deposit, "")
+
+    @property
+    def shown_images(self) -> list:
+        """The published pictures. ``services`` prefetches them for a thread; proofs are never among them."""
+        prefetched = getattr(self, "prefetched_images", None)
+        return prefetched if prefetched is not None else list(EntryImage.published.filter(entry=self))
+
+
+def _image_path(_instance, filename: str) -> str:
+    return f"{setting('image_dir')}/{timezone.now():%Y/%m}/{filename}"
+
+
+class PublishedImages(models.Manager):
+    """Public pictures that are on the site now, without their stored bytes."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(kind=EntryImage.PUBLIC).exclude(file="").defer("data")
+
+
+class EntryImage(models.Model):
+    """One picture of an entry. The bytes live in the database, so nothing an editor has not approved, and no proof
+    ever, has an address. Approving the entry writes a public picture and its thumbnail to the media storage;
+    moderating the entry away deletes both files again."""
+
+    PUBLIC, PROOF = "public", "proof"
+    KIND_CHOICES = [(PUBLIC, "Public"), (PROOF, "Proof, staff only")]
+    THUMB_SIDE = 320
+
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE, related_name="images")
+    kind = models.CharField(max_length=6, choices=KIND_CHOICES, default=PUBLIC)
+    position = models.PositiveSmallIntegerField(default=0)
+    data = models.BinaryField()
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    file = models.FileField(upload_to=_image_path, blank=True)
+    thumb = models.FileField(upload_to=_image_path, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = models.Manager()
+    published = PublishedImages()
+
+    class Meta:
+        ordering = ["position", "pk"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()} picture of entry {self.entry_id}"
+
+    def publish(self) -> None:
+        """Write the picture and a square thumbnail to the media storage. A proof never gets there."""
+        if self.kind != self.PUBLIC or self.file:
+            return
+        from PIL import Image, ImageOps
+
+        raw = bytes(self.data)
+        thumb = io.BytesIO()
+        with Image.open(io.BytesIO(raw)) as picture:
+            ImageOps.fit(picture, (self.THUMB_SIDE, self.THUMB_SIDE)).save(thumb, "WEBP", quality=80)
+        stem = uuid.uuid4().hex
+        self.file.save(f"{stem}.webp", ContentFile(raw), save=False)
+        self.thumb.save(f"{stem}-thumb.webp", ContentFile(thumb.getvalue()), save=False)
+        self.save(update_fields=["file", "thumb"])
+
+    def delete_files(self) -> None:
+        for field in (self.file, self.thumb):
+            if field:
+                field.delete(save=False)
+
+    def unpublish(self) -> None:
+        if self.file or self.thumb:
+            self.delete_files()
+            self.save(update_fields=["file", "thumb"])
+
+
+@receiver(post_delete, sender=EntryImage, dispatch_uid="keel_reviews.image_files")
+def _delete_image_files(instance, **_kwargs):
+    instance.delete_files()

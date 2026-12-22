@@ -16,15 +16,16 @@ from django.core import signing
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Count, Q
+from django.db.models import Count, Prefetch, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from keel_web import antispam
 
+from . import fields
 from .conf import mail_sender, profile as get_profile, setting
-from .models import Entry, Reviewer
+from .models import Entry, EntryImage, Reviewer
 
 log = logging.getLogger(__name__)
 
@@ -76,10 +77,16 @@ def approved(content_type, object_id):
     return Entry.objects.filter(_target_filter(content_type, object_id), status=Entry.APPROVED)
 
 
+def _with_card_data(entries):
+    """The queryset with everything a card reads, so a thread costs the same queries whatever its length."""
+    return entries.select_related("reviewer").prefetch_related(
+        Prefetch("images", queryset=EntryImage.published.all(), to_attr="prefetched_images"))
+
+
 def thread(obj, *, newest_first: bool = False, limit: int | None = None) -> tuple[list, int]:
     """The approved entries of ``obj``: (top-level entries each with ``approved_replies``, count of all of them)."""
     content_type = ContentType.objects.get_for_model(obj)
-    rows = list(approved(content_type, obj.pk).select_related("reviewer"))
+    rows = list(_with_card_data(approved(content_type, obj.pk)))
     replies: dict[int, list] = {}
     for row in rows:
         if row.parent_id:
@@ -101,6 +108,17 @@ def serialize(entry: Entry) -> dict:
         "body": entry.body,
         "created": entry.created_at.isoformat(),
         "verified": entry.reviewer.is_verified,
+        "rating": entry.rating,
+        "criteria": entry.criteria,
+        "facts": entry.facts,
+        "brokers": entry.trades_with,
+        "deposit": entry.deposit_label,
+        "best_part": entry.best_part,
+        "weakest_part": entry.weakest_part,
+        "images": [
+            {"url": image.file.url, "thumb": image.thumb.url, "width": image.width, "height": image.height}
+            for image in entry.shown_images
+        ],
         "replies": [serialize(reply) for reply in getattr(entry, "approved_replies", [])],
     }
 
@@ -109,14 +127,14 @@ def page(content_type, object_id, *, number: int = 1, sort: str = "oldest") -> d
     """One page of the approved top-level entries, each with its approved replies."""
     size = setting("page_size")
     base = approved(content_type, object_id)
-    top = base.filter(parent__isnull=True).select_related("reviewer")
+    top = _with_card_data(base.filter(parent__isnull=True))
     top = top.order_by("-created_at" if sort == "newest" else "created_at")
     total_top = top.count()
     pages = max(1, -(-total_top // size))
     number = min(max(1, number), pages)
     rows = list(top[(number - 1) * size: number * size])
     replies: dict[int, list] = {}
-    for reply in base.filter(parent_id__in=[row.pk for row in rows]).select_related("reviewer"):
+    for reply in _with_card_data(base.filter(parent_id__in=[row.pk for row in rows])):
         replies.setdefault(reply.parent_id, []).append(reply)
     for row in rows:
         row.approved_replies = replies.get(row.pk, [])
@@ -138,7 +156,7 @@ def _ip_hash(ip: str) -> str:
 
 def _messages() -> dict:
     return {
-        "pending": _("Thanks. An editor reads every comment before it appears."),
+        "pending": _("Thanks. An editor will read it before it appears."),
         "approved": _("Thanks. Your comment is live."),
         "verify": _("We sent a link to {email}. Open it to add the Email verified mark to your comments."),
         "check": _("Check the marked fields."),
@@ -186,6 +204,11 @@ def submit(request) -> tuple[int, dict]:
         )
         if parent is None:
             errors["__all__"] = _("The comment you are replying to is gone. Reload the page.")
+    # A reply is text only: stars, answers and pictures belong to a review of the page itself.
+    values, uploads = {}, []
+    if not parent_raw:
+        values, uploads, field_errors = fields.parse(data, request.FILES, profile)
+        errors.update(field_errors)
     if errors:
         return 400, {"ok": False, "message": errors.get("__all__", text["check"]), "errors": errors}
 
@@ -200,6 +223,10 @@ def submit(request) -> tuple[int, dict]:
     except antispam.SpamRejection as exc:
         return 400, {"ok": False, "message": exc.message, "errors": {exc.field: exc.message}}
 
+    images, errors = fields.encode(uploads)
+    if errors:
+        return 400, {"ok": False, "message": next(iter(errors.values())), "errors": errors}
+
     with transaction.atomic():
         reviewer, _created = Reviewer.objects.select_for_update().get_or_create(
             email=email, defaults={"first_name": first_name, "last_name": last_name},
@@ -209,15 +236,19 @@ def submit(request) -> tuple[int, dict]:
             reviewer.save(update_fields=["first_name", "last_name", "updated_at"])
         if reviewer.blocked:
             status = Entry.SPAM
-        elif reviewer.is_trusted:
+        # Trust covers words, not pictures: an editor looks at every public picture before it has an address.
+        elif reviewer.is_trusted and not any(image["kind"] == EntryImage.PUBLIC for image in images):
             status = Entry.APPROVED
         else:
             status = Entry.PENDING
         entry = Entry.objects.create(
             content_type=content_type, object_id=str(object_id), profile=profile_name, reviewer=reviewer,
             parent=parent, first_name=first_name, last_name=last_name, body=body, status=status,
-            ip_hash=_ip_hash(ip), approved_at=timezone.now() if status == Entry.APPROVED else None,
+            ip_hash=_ip_hash(ip), approved_at=timezone.now() if status == Entry.APPROVED else None, **values,
         )
+        if not reviewer.blocked:
+            for image in images:
+                EntryImage.objects.create(entry=entry, **image)
         if status == Entry.APPROVED:
             recount([reviewer.pk])
 
@@ -289,7 +320,8 @@ def recount(reviewer_ids) -> None:
 
 
 def moderate(entries, status: str) -> int:
-    """Set ``status`` on every entry of the queryset and keep the reviewers' approved counts true."""
+    """Set ``status`` on every entry of the queryset, keep the reviewers' approved counts true, and put public
+    pictures on the site or take them off it."""
     rows = list(entries)
     now = timezone.now()
     for row in rows:
@@ -299,4 +331,6 @@ def moderate(entries, status: str) -> int:
             row.approved_at = now
     Entry.objects.bulk_update(rows, ["status", "approved_at", "updated_at"])
     recount({row.reviewer_id for row in rows})
+    for image in EntryImage.objects.filter(entry__in=[row.pk for row in rows], kind=EntryImage.PUBLIC).iterator():
+        image.publish() if status == Entry.APPROVED else image.unpublish()
     return len(rows)

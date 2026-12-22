@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "keel-reviews"
-version = "0.1.0"
+version = "0.2.0"
 description = "Keel Reviews: comments and reviews on any page of a Django site (news, brokers, prop firms, products), with email verification, a trust rule and a moderation queue."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -14,7 +14,9 @@ keywords = ["django", "keel", "comments", "reviews", "moderation"]
 dependencies = [
     "Django>=4.2",
     # The anti-spam gate (keel_web.antispam) every submission passes.
-    "keel-web>=0.15",
+    "keel-web>=0.16",
+    # Pictures: thumbnails here, decoding in keel_web.admin_shell.image_upload.
+    "Pillow>=10",
 ]
 
 [project.urls]

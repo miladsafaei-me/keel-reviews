@@ -18,7 +18,7 @@ def answer(captcha):
     return captcha["a"] + captcha["b"] if captcha["op"] == "+" else captcha["a"] - captcha["b"]
 
 
-class ReviewsTest(TestCase):
+class SubmitCase(TestCase):
     def setUp(self):
         cache.clear()
         dns = mock.patch("keel_web.antispam.domain_accepts_mail", return_value=True)
@@ -37,6 +37,8 @@ class ReviewsTest(TestCase):
         data.update(overrides)
         return self.client.post("/api/reviews/submit", data)
 
+
+class ReviewsTest(SubmitCase):
     def test_target_token_refuses_a_model_outside_the_profile(self):
         with self.assertRaises(services.BadTarget):
             services.target_token(Other.objects.create(title="x"), "news")

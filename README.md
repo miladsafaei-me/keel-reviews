@@ -5,17 +5,21 @@ reviews, product landings. One engine, one profile per page type. Built for the
 SignalBots financial sites and the magazine family (2026-12-18); the approved design
 and its phase list live in the PropFirmTech handoff of that date.
 
-**Phase 1 of the package (v0.1):** entries on any model, first and last name, email
-verification with an "Email verified" mark, one level of replies, a trust rule, a
-moderation queue in the Django admin, the anti-spam gate of `keel_web.antispam`.
-Stars, criteria, experience questions, images, brokers and deposit bands, helpful
-votes, sorting by score, official replies and JSON-LD come in later versions.
+**v0.1:** entries on any model, first and last name, email verification with an "Email
+verified" mark, one level of replies, a trust rule, a moderation queue in the Django
+admin, the anti-spam gate of `keel_web.antispam`.
+
+**v0.2:** stars, stars per criterion, experience questions, the author's brokers, a
+deposit band, best and weakest part, and pictures (public, or proof for staff only).
+
+Still to come: helpful votes, sorting by score, a summary block, official replies and
+JSON-LD.
 
 ## Install
 
 ```
-keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.1.0
-keel-web[antispam] @ git+https://github.com/miladsafaei-me/keel-web@v0.15.0
+keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.2.0
+keel-web[antispam] @ git+https://github.com/miladsafaei-me/keel-web@v0.16.0
 ```
 
 ```python
@@ -82,13 +86,56 @@ The host writes its own markup and script under its own prefix. The POST fields:
 `display_name` is the first name and the initial of the last ("Milad S."), `initials`
 the two letters for an avatar tile.
 
+### What a profile adds
+
+`reviews.form` is the schema of the profile's form: loop over it and one template serves
+every profile. `demo/` has that template with its script and styles; copy it and rename
+the prefix.
+
+| Profile key | POST field | Schema | On an entry |
+|---|---|---|---|
+| `rating`: `None`, `"optional"`, `"required"` | `rating`, 1 to 5 | `form.rating`, `form.stars` | `entry.rating` |
+| `criteria`: `(key, label)` pairs | `score_<key>`, 1 to 5, optional | `form.criteria` | `entry.criteria` (`label`, `score`) |
+| `questions`: see below | `q_<key>` | `form.questions` | `entry.facts` (`label`, `value`) |
+| `brokers`: `True` | `brokers` (repeated), `broker_other` | `form.brokers`, `form.broker_other` | `entry.trades_with` (names) |
+| `deposit`: `True` | `deposit` | `form.deposit` | `entry.deposit_label` |
+| `best_weakest`: `True` | `best_part`, `weakest_part` | `form.best_weakest`, `form.part_max` | the same names |
+| `images`: how many, `proofs`: `True` | files `images`, `proofs` (counted together) | `form.images` | `entry.shown_images` (`file.url`, `thumb.url`, 320 px square) |
+
+A question is a dict of `key`, `label`, `type` (`"choice"` with `choices`, `"yes_no"`,
+`"number"` with `min` and `max`), optionally `required`, and `when: (key, value)` to ask it
+only after that earlier answer. Keys are stored; never rename a live one.
+
+`keel_reviews.presets` has `NEWS`, `BROKER`, `PROP_FIRM` and `PRODUCT`:
+
+```python
+from keel_reviews import presets
+KEEL_REVIEWS = {
+    "profiles": {"broker": {**presets.BROKER, "targets": ["brokers.broker"]}},
+    "brokers": "mysite.brokers.review_choices",   # returns (key, label) pairs
+}
+```
+
+A reply is text only: these fields are ignored on it. A field the profile does not
+declare is ignored too.
+
+### Pictures
+
+JPEG, PNG or WebP. Each is stored upright, at most 1600 px on its long side, as WebP
+without metadata, in the database. So a waiting picture has no address, and a proof
+never gets one: the admin draws both into its own page. Approving the entry writes the
+public ones and their thumbnails to the media storage (`<image_dir>/<year>/<month>/`);
+moderating it away, or deleting it, deletes the files. The web server must accept a
+body of `images` times `image_max_mb` (16 MB with the presets).
+
 ## Moderation and trust
 
 A new entry waits as `pending`. The first submission from an unverified address
 sends the verification link (at most one per `verify_resend_seconds`). A reviewer
 whose email is verified and who has `trust_after` approved entries (default 2) is
 trusted: their next entries are approved at once. A blocked reviewer's entries are
-stored as `spam` and the reviewer is told nothing.
+stored as `spam`, without their pictures, and the reviewer is told nothing. An entry
+with a public picture always waits, whoever sent it.
 
 `keel_reviews.services.moderate(queryset, status)` changes status and keeps each
 reviewer's approved count true; the admin actions use it.
@@ -97,9 +144,13 @@ reviewer's approved count true; the admin actions use it.
 
 | Key | Default | What |
 |---|---|---|
-| `profiles` | `{}` | Profile name to `{"targets": [...], "replies": True}` |
+| `profiles` | `{}` | Profile name to `{"targets": [...], "replies": True}` and the keys of "What a profile adds" |
 | `trust_after` | `2` | Approved entries before a verified reviewer skips the queue. `None` turns trust off |
 | `name_max`, `body_min`, `body_max` | `60`, `2`, `4000` | Field limits |
+| `brokers` | `None` | The broker list: `(key, label)` pairs, a callable returning them, or its dotted path |
+| `deposit_bands` | under $100, to $1k, to $10k, over | `(key, label)` pairs |
+| `part_max` | `160` | Characters of the best and weakest part (300 at most) |
+| `image_max_mb`, `image_max_side`, `image_max_pixels`, `image_dir` | `5`, `1600`, 50 million, `"reviews"` | Picture limits and folder |
 | `page_size` | `20` | Top-level entries per list page |
 | `antispam_scope`, `ip_limit`, `email_limit` | `"review"`, `(5, 600)`, `(5, 3600)` | The gate's counters |
 | `verify_max_age`, `verify_resend_seconds` | 7 days, 10 minutes | The verification link |
@@ -114,4 +165,13 @@ The email context: `first_name`, `verify_url`, `verify_days`, `target_title`, `t
 
 ```
 PYTHONPATH=src:.:../keel-web/src DJANGO_SETTINGS_MODULE=tests.settings django-admin test tests
+```
+
+## Demo
+
+One page per preset at `http://localhost:8099` with a throwaway database, and the queue at
+`/admin/` (demo / demo):
+
+```
+PYTHONPATH=src:.:../keel-web/src DJANGO_SETTINGS_MODULE=demo.settings python -m demo
 ```

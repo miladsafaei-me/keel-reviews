@@ -1,0 +1,37 @@
+{% comment %}
+One entry: who, stars, what they traded, the text, pictures, best and weakest part, criteria. Data: entry, can_reply.
+{% endcomment %}
+<article class="demo-entry" id="demo-entry-{{ entry.pk }}">
+  <header class="demo-entry__head">
+    <span class="demo-entry__avatar" aria-hidden="true">{{ entry.initials }}</span>
+    <h3 class="demo-entry__name">{{ entry.display_name }}</h3>
+    {% if entry.reviewer.is_verified %}<span class="demo-entry__verified">Email verified</span>{% endif %}
+    <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"M j, Y" }}</time>
+  </header>
+  {% if entry.rating %}<p class="demo-entry__rating"><span class="demo-entry__stars" style="--score: {{ entry.rating }}" aria-hidden="true"></span> <strong>{{ entry.rating }} of 5</strong></p>{% endif %}
+  {% if entry.facts or entry.trades_with or entry.deposit_label %}
+  <dl class="demo-entry__facts">
+    {% for fact in entry.facts %}<div><dt>{{ fact.label }}</dt><dd>{{ fact.value }}</dd></div>{% endfor %}
+    {% if entry.trades_with %}<div><dt>Trades with</dt><dd>{{ entry.trades_with|join:", " }}</dd></div>{% endif %}
+    {% if entry.deposit_label %}<div><dt>Deposited</dt><dd>{{ entry.deposit_label }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  <p class="demo-entry__text">{{ entry.body|linebreaksbr }}</p>
+  {% if entry.shown_images %}
+  <ul class="demo-entry__pictures">
+    {% for image in entry.shown_images %}<li><a href="{{ image.file.url }}" target="_blank" rel="nofollow ugc noopener"><img src="{{ image.thumb.url }}" width="112" height="112" loading="lazy" alt="Picture {{ forloop.counter }} from {{ entry.display_name }}"></a></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% if entry.best_part or entry.weakest_part %}
+  <dl class="demo-entry__parts">
+    {% if entry.best_part %}<div class="demo-entry__best"><dt>Best part</dt><dd>{{ entry.best_part }}</dd></div>{% endif %}
+    {% if entry.weakest_part %}<div class="demo-entry__weakest"><dt>Weakest part</dt><dd>{{ entry.weakest_part }}</dd></div>{% endif %}
+  </dl>
+  {% endif %}
+  {% if entry.criteria %}
+  <dl class="demo-entry__criteria">
+    {% for row in entry.criteria %}<div><dt>{{ row.label }}</dt><dd><span class="demo-entry__bar" style="--score: {{ row.score }}" aria-hidden="true"></span>{{ row.score }} of 5</dd></div>{% endfor %}
+  </dl>
+  {% endif %}
+  {% if can_reply %}<button type="button" class="demo-link" data-demo-reply="{{ entry.pk }}" data-demo-name="{{ entry.display_name }}">Reply</button>{% endif %}
+</article>

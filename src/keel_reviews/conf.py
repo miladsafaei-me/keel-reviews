@@ -16,10 +16,12 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.utils.module_loading import import_string
+from django.utils.translation import gettext_lazy as _
 
 DEFAULTS = {
     # One profile per page type. "targets" lists the models ("app_label.model", lower case) an entry of that
-    # profile may hang off; "replies" allows one level of replies under an entry.
+    # profile may hang off; "replies" allows one level of replies under an entry. The rest is what a top-level entry
+    # may carry beside its text (PROFILE_DEFAULTS below); keel_reviews.presets has ready ones.
     "profiles": {},
     # A reviewer whose email is verified and who has this many approved entries skips the queue from then on.
     # 0 publishes every entry of a verified email at once; None keeps every entry in the queue.
@@ -28,6 +30,23 @@ DEFAULTS = {
     "name_max": 60,
     "body_min": 2,
     "body_max": 4000,
+    # The best and weakest part, in characters each.
+    "part_max": 160,
+    # Pictures: the size limit of one file, the longest side it is stored at, the pixel count refused before
+    # decoding, and the folder of the media storage approved ones are written to.
+    "image_max_mb": 5,
+    "image_max_side": 1600,
+    "image_max_pixels": 50_000_000,
+    "image_dir": "reviews",
+    # The host's broker list, (key, label) pairs: a list, a callable returning one, or its dotted path.
+    "brokers": None,
+    # Deposit bands, (key, label) pairs. Keys are stored with entries; never rename a live one.
+    "deposit_bands": [
+        ("under_100", _("Under $100")),
+        ("100_1k", _("$100 to $1k")),
+        ("1k_10k", _("$1k to $10k")),
+        ("over_10k", _("Over $10k")),
+    ],
     # Entries per page of the list endpoint.
     "page_size": 20,
     # The anti-spam scope (keel_web.antispam counters) and its limits, (count, window seconds).
@@ -48,6 +67,28 @@ DEFAULTS = {
 }
 
 
+PROFILE_DEFAULTS = {
+    "targets": [],
+    "replies": True,
+    # Overall stars, 1 to 5: None, "optional" or "required".
+    "rating": None,
+    # Stars per criterion, all optional: (key, label) pairs.
+    "criteria": [],
+    # Experience questions: dicts of key, label, type ("choice", "yes_no", "number"), and per type choices or
+    # min and max. "required" makes one compulsory; "when": (key, value) asks it only after that earlier answer.
+    "questions": [],
+    # The multi-select of KEEL_REVIEWS["brokers"] plus a free "other".
+    "brokers": False,
+    # The deposit band.
+    "deposit": False,
+    # Two short fields: the best part and the weakest part.
+    "best_weakest": False,
+    # Pictures per entry, 0 for none. "proofs" lets the author mark some of them staff only.
+    "images": 0,
+    "proofs": False,
+}
+
+
 def setting(key):
     """Return ``KEEL_REVIEWS[key]`` or the package default."""
     return getattr(settings, "KEEL_REVIEWS", {}).get(key, DEFAULTS[key])
@@ -58,7 +99,7 @@ def profile(name: str) -> dict | None:
     raw = setting("profiles").get(name)
     if raw is None:
         return None
-    return {"targets": [], "replies": True, **raw}
+    return {**PROFILE_DEFAULTS, **raw}
 
 
 def mail_sender():

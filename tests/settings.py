@@ -1,3 +1,7 @@
+import tempfile
+
+from keel_reviews import presets
+
 SECRET_KEY = "test"
 USE_TZ = True
 TIME_ZONE = "UTC"
@@ -21,4 +25,16 @@ EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 DEFAULT_FROM_EMAIL = "news@example.com"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 KEEL_WEB = {"antispam": {"min_fill_ms": 0}}
-KEEL_REVIEWS = {"profiles": {"news": {"targets": ["tests.article"]}, "flat": {"targets": ["tests.article"], "replies": False}}}
+MEDIA_ROOT = tempfile.mkdtemp(prefix="keel-reviews-tests-")
+MEDIA_URL = "/media/"
+KEEL_REVIEWS = {
+    "profiles": {
+        "news": {"targets": ["tests.article"]},
+        "flat": {"targets": ["tests.article"], "replies": False},
+        "story": {**presets.NEWS, "targets": ["tests.article"]},
+        "broker": {**presets.BROKER, "targets": ["tests.article"]},
+        "prop_firm": {**presets.PROP_FIRM, "targets": ["tests.article"]},
+        "product": {**presets.PRODUCT, "targets": ["tests.article"]},
+    },
+    "brokers": "tests.models.broker_choices",
+}
