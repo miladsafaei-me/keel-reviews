@@ -295,7 +295,9 @@ function describe(schema) {
     const node = [data, ...(data["@graph"] || [])].flat().find((item) => /^(SoftwareApplication|MobileApplication|WebApplication|Product)$/.test(item["@type"]));
     if (!node || !node["@id"]) continue;
     const added = el("script", { type: "application/ld+json" });
-    added.append(document.createTextNode(JSON.stringify({ "@context": "https://schema.org", "@type": node["@type"], "@id": node["@id"], name: node.name, ...schema }).replace(/</g, "\\u003c")));
+    const text = JSON.stringify({ "@context": "https://schema.org", "@type": node["@type"], "@id": node["@id"], name: node.name, ...schema }).replace(/</g, "\\u003c");
+    const policy = window.trustedTypes && window.trustedTypes.createPolicy("rvx-data", { createScript: (value) => value });
+    added.textContent = policy ? policy.createScript(text) : text;
     document.head.append(added);
     return;
   }
@@ -377,3 +379,6 @@ export function mount(spot, css) {
   spot.classList.add(cls("reviews"));
   return styled.then(() => kind(spot)).catch(() => { if (kind === full) spot.replaceChildren(box("p", "status", "Reviews could not load. Reload the page to try again.")); });
 }
+
+/* A page whose policy stops import() adds this file as a module script and then sends the spot this event. */
+document.addEventListener("rvx-mount", (event) => mount(event.target, event.detail));

@@ -18,6 +18,10 @@ class UnfoldOfficialReplyInline(OfficialReplyInline, StackedInline):
 
 class UnfoldEntryAdmin(EntryAdmin, ModelAdmin):
     inlines = [UnfoldOfficialReplyInline]
+    date_hierarchy = None  # unfold's own filters cover the dates
+
+    def has_add_permission(self, request):
+        return False  # entries come from readers
 
 
 class UnfoldReviewerAdmin(ReviewerAdmin, ModelAdmin):

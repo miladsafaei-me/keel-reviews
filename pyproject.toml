@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "keel-reviews"
-version = "0.4.0"
+version = "0.4.1"
 description = "Keel Reviews: comments and reviews on any page of a Django site (news, brokers, prop firms, products), with email verification, a trust rule and a moderation queue."
 readme = "README.md"
 requires-python = ">=3.10"

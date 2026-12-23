@@ -21,7 +21,7 @@ a mail to the staff for each waiting entry, the customer mark, and the queue on 
 ## Install
 
 ```
-keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.4.0
+keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.4.1
 keel-web[antispam] @ git+https://github.com/miladsafaei-me/keel-web@v0.16.0
 ```
 
@@ -187,7 +187,20 @@ end). It needs a browser from 2023 on. With the prefix `acme` a page carries one
 | `<div data-acme-reviews="line" data-acme-page="/tool" data-acme-anchor="reviews"></div>` | One line, the average with a link to the full section; nothing while there is no review |
 | `<section data-acme-reviews="strip" data-acme-anchor="reviews"><div hidden>heading, <div data-acme-place></div></div></section>` | The three newest reviews of all pages; stays hidden while there is none |
 
-Import the module when the element comes near the screen, so the page's own speed does not change. `/tool` in the demo
+Load the module when the element comes near the screen, so the page's own speed does not change. `import()` works on
+a page with no script policy. A `strict-dynamic` policy with hashes blocks `import()`, so there the page's script adds the
+file as a module script and then sends the element an event (with Trusted Types on, the address needs a policy):
+
+```js
+const policy = window.trustedTypes ? trustedTypes.createPolicy("acme-reviews", { createScriptURL: (url) => url }) : null;
+const script = document.createElement("script");
+script.type = "module";
+script.src = policy ? policy.createScriptURL(url) : url;
+script.addEventListener("load", () => spot.dispatchEvent(new CustomEvent("acme-mount", { bubbles: true, detail: cssUrl })));
+document.head.append(script);
+```
+
+`/tool` in the demo
 shows it, and `/tool/1` and `/tool/2` two other looks.
 
 ## Old comments
