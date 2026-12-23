@@ -17,7 +17,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from keel_web import antispam
 
-from . import services
+from . import fields, services
 from .conf import setting
 
 NOINDEX = "noindex, nofollow"
@@ -57,8 +57,10 @@ def vote(request, entry_id):
 @require_GET
 def entries(request):
     """``?target=<token>&page=<n>&sort=oldest|newest|highest|lowest|helpful&stars=<1 to 5>&verified=1``,
-    plus ``form=1`` for a fresh anti-spam bundle (form token and captcha) when the page holding the form came from a
-    cache."""
+    plus ``form=1`` for the form's fields and a fresh anti-spam bundle (form token and captcha), for a page that is
+    static or came from a cache. ``?latest=<1 to 12>`` instead gives the newest rated entries of the declared pages."""
+    if request.GET.get("latest", "").isdecimal():
+        return JsonResponse({"ok": True, **services.latest(min(max(1, int(request.GET["latest"][:3])), 12))})
     try:
         content_type, object_id, _name, profile = services.resolve_target(request.GET.get("target"))
     except services.BadTarget:
@@ -73,6 +75,7 @@ def entries(request):
         stars=int(stars) if stars in ("1", "2", "3", "4", "5") else None, verified=request.GET.get("verified") == "1",
     )}
     if request.GET.get("form") == "1":
+        payload["form"] = fields.form_schema(profile)
         payload["antispam"] = antispam.issue()
     return JsonResponse(payload)
 

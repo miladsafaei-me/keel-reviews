@@ -38,6 +38,20 @@ DEFAULTS = {
     "image_max_side": 1600,
     "image_max_pixels": 50_000_000,
     "image_dir": "reviews",
+    # Pages with no model of their own (a static landing): path to {"title", "profile"}, a dict, a callable returning
+    # one, or its dotted path. A form names such a target as "page:<path>"; only declared paths are taken.
+    "pages": {},
+    # Who hears about an entry that waits in the queue: a list of addresses, sent through "send_mail" with
+    # "notify_email_template". At most notify_limit mails, (count, window seconds); the queue holds the rest.
+    "notify": [],
+    "notify_email_template": "keel_reviews/email/notify",
+    "notify_limit": (20, 3600),
+    # The customer mark: a callable (or its dotted path) taking the reviewer's email and the target, True for a
+    # customer. Asked only about a confirmed address, so nobody borrows another person's mark. The label shows on cards.
+    "customer_check": None,
+    # Wordings of the answers a host wants to change: pending, approved, verify (keeps "{email}"), check, closed.
+    "messages": {},
+    "customer_label": _("Customer"),
     # The host's broker list, (key, label) pairs: a list, a callable returning one, or its dotted path.
     "brokers": None,
     # Deposit bands, (key, label) pairs. Keys are stored with entries; never rename a live one.
@@ -104,6 +118,18 @@ def profile(name: str) -> dict | None:
     if raw is None:
         return None
     return {**PROFILE_DEFAULTS, **raw}
+
+
+def pages() -> dict:
+    source = setting("pages")
+    if isinstance(source, str):
+        source = import_string(source)
+    return source() if callable(source) else source
+
+
+def customer_check():
+    check = setting("customer_check")
+    return import_string(check) if isinstance(check, str) else check
 
 
 def mail_sender():

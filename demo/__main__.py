@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model  # noqa: E402
 from django.utils import timezone  # noqa: E402
 
 from keel_reviews import presets  # noqa: E402
-from keel_reviews.models import Entry, EntryVote, OfficialReply, Reviewer  # noqa: E402
+from keel_reviews.models import Entry, EntryVote, OfficialReply, Page, Reviewer  # noqa: E402
 from tests.models import Article  # noqa: E402
 
 call_command("migrate", run_syncdb=True, verbosity=0)
@@ -31,5 +31,12 @@ for number, (first, last, stars, votes, body) in enumerate([
     EntryVote.objects.bulk_create(EntryVote(entry=entry, kind="helpful", voter=str(vote)) for vote in range(votes))
     if number == 1:
         OfficialReply.objects.create(entry=entry, kind="company", name="Example Firm", body="We now announce every change by email.")
+# The same three on the static landing at /tool, which only knows the widget.
+page = Page.objects.create(path="/tool", title="The Tool")
+for number, entry in enumerate(Entry.objects.order_by("pk")[:3]):
+    entry.pk, entry.target, entry.profile, entry.customer = None, page, "landing", number == 0
+    entry.answers, entry.deposit = {"time_used": "1_3m"}, ""
+    entry.scores = {key: max(1, entry.rating - place % 2) for place, (key, _label) in enumerate(presets.PRODUCT["criteria"])}
+    entry.save()
 get_user_model().objects.create_superuser("demo", "demo@example.com", "demo")
 call_command("runserver", "0.0.0.0:8099", use_reloader=False)

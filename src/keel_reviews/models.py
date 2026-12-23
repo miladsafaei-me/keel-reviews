@@ -60,6 +60,23 @@ class Reviewer(models.Model):
         return threshold is not None and self.is_verified and not self.blocked and self.approved_count >= threshold
 
 
+class Page(models.Model):
+    """A page with no model of its own (a static landing), known by its path. Rows are made from the declared
+    ``KEEL_REVIEWS["pages"]`` the first time a page asks for its reviews, never from a visitor's input."""
+
+    path = models.CharField(max_length=200, unique=True)
+    title = models.CharField(max_length=200)
+
+    class Meta:
+        ordering = ["path"]
+
+    def __str__(self):
+        return self.title
+
+    def get_absolute_url(self):
+        return self.path
+
+
 class EntryQuerySet(models.QuerySet):
     def with_votes(self):
         """Adds ``helpful_count`` and ``report_count``. Counted from the votes, never stored on the entry: a host that
@@ -105,6 +122,8 @@ class Entry(models.Model):
     approved_at = models.DateTimeField(null=True, blank=True)
     proof_verified_at = models.DateTimeField(
         null=True, blank=True, help_text="When staff looked at the author's proof and found it genuine.")
+    customer = models.BooleanField(
+        default=False, help_text="The author was a customer when the email address was last checked.")
     imported_from = models.CharField(
         max_length=120, blank=True, help_text="The old comment this entry was copied from (app.model:pk).")
 

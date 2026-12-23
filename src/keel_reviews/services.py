@@ -25,8 +25,8 @@ from django.utils.translation import gettext as _
 from keel_web import antispam
 
 from . import fields
-from .conf import mail_sender, profile as get_profile, setting
-from .models import Entry, EntryImage, EntryVote, Reviewer
+from .conf import customer_check, mail_sender, pages as declared_pages, profile as get_profile, setting
+from .models import Entry, EntryImage, EntryVote, Page, Reviewer
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +42,8 @@ SORTS = {
     "helpful": ("-helpful_count", "-created_at"),
 }
 SCHEMA_REVIEWS = 10
+PAGE_PREFIX = "page:"
+PAGE_MODEL = "keel_reviews.page"
 
 
 class BadTarget(Exception):
@@ -62,8 +64,23 @@ def target_token(obj, profile_name: str) -> str:
     return signing.Signer(salt=TARGET_SALT).sign(f"{_model_key(obj)}|{obj.pk}|{profile_name}")
 
 
+def page_target(path: str):
+    """What ``resolve_target`` gives, for a page declared in ``KEEL_REVIEWS["pages"]``. The path needs no signature:
+    it only ever names one of the declared pages, each with its own profile."""
+    declared = declared_pages().get(path)
+    profile = get_profile(declared["profile"]) if declared else None
+    if profile is None or PAGE_MODEL not in profile["targets"]:
+        raise BadTarget("Undeclared page")
+    page, _created = Page.objects.get_or_create(path=path, defaults={"title": declared["title"]})
+    if page.title != declared["title"]:
+        Page.objects.filter(pk=page.pk).update(title=declared["title"])
+    return ContentType.objects.get_for_model(Page), str(page.pk), declared["profile"], profile
+
+
 def resolve_target(token: str):
-    """(content type, object id, profile name, profile) for a token, or BadTarget."""
+    """(content type, object id, profile name, profile) for a token or a "page:<path>" name, or BadTarget."""
+    if (token or "").startswith(PAGE_PREFIX):
+        return page_target(token[len(PAGE_PREFIX):])
     try:
         raw = signing.Signer(salt=TARGET_SALT).unsign(token or "")
         model_key, object_id, profile_name = raw.split("|")
@@ -177,6 +194,7 @@ def serialize(entry: Entry) -> dict:
             for image in entry.shown_images
         ],
         "proof_verified": entry.proof_verified_at is not None,
+        "customer": str(setting("customer_label")) if entry.customer else "",
         "helpful": entry.helpful_count,
         "official": [
             {"kind": reply.kind, "label": str(reply.get_kind_display()), "name": reply.name, "body": reply.body,
@@ -209,14 +227,30 @@ def page(content_type, object_id, profile, *, number: int = 1, sort: str = "olde
         replies.setdefault(reply.parent_id, []).append(reply)
     for row in rows:
         row.approved_replies = replies.get(row.pk, [])
+    numbers = summary(every_top.only("rating", "scores"), profile)
     return {
         "count": base.count(),
         "matches": total_top,
-        "summary": summary(every_top.only("rating", "scores"), profile),
+        "summary": numbers,
+        "schema": schema(rows, numbers, profile),
         "page": number,
         "pages": pages,
         "entries": [serialize(row) for row in rows],
     }
+
+
+def latest(limit: int) -> dict:
+    """The newest approved entries with stars from the declared pages, each with its page's title and path: the
+    strip a home page shows. Newest first whatever the stars, so the strip never picks only the good ones."""
+    titles = {path: page["title"] for path, page in declared_pages().items()}
+    content_type = ContentType.objects.get_for_model(Page)
+    pages = {str(row.pk): row for row in Page.objects.filter(path__in=titles)}
+    base = Entry.objects.filter(content_type=content_type, object_id__in=pages, status=Entry.APPROVED,
+                                parent__isnull=True, rating__isnull=False)
+    rows = _with_card_data(base).order_by("-created_at")[:limit]
+    return {"count": base.count(), "entries": [
+        {**serialize(row), "page": {"title": titles[pages[row.object_id].path], "url": pages[row.object_id].path}}
+        for row in rows]}
 
 
 def _clean_name(value) -> str:
@@ -234,6 +268,7 @@ def _messages() -> dict:
         "verify": _("We sent a link to {email}. Open it to add the Email verified mark to your comments."),
         "check": _("Check the marked fields."),
         "closed": _("This page no longer takes comments. Reload it and try again."),
+        **setting("messages"),
     }
 
 
@@ -320,15 +355,59 @@ def submit(request) -> tuple[int, dict]:
             ip_hash=_ip_hash(ip), approved_at=timezone.now() if status == Entry.APPROVED else None, **values,
         )
         if not reviewer.blocked:
+            mark_customer(reviewer, [entry])
             for image in images:
                 EntryImage.objects.create(entry=entry, **image)
         if status == Entry.APPROVED:
             recount([reviewer.pk])
 
+    if status == Entry.PENDING:
+        notify(request, entry)
     message = text["approved"] if status == Entry.APPROVED else text["pending"]
     if not reviewer.is_verified and not reviewer.blocked and send_verification(request, reviewer, entry):
         message = f"{message} {text['verify'].format(email=email)}"
     return 200, {"ok": True, "message": message, "errors": {}, "status": "approved" if status == Entry.APPROVED else "pending"}
+
+
+def mark_customer(reviewer: Reviewer, entries) -> None:
+    """Put the customer mark on ``entries`` when the host's ``customer_check`` says so. An unconfirmed address never
+    gets one. A failing check costs the mark, not the comment."""
+    check = customer_check()
+    if check is None or not reviewer.is_verified:
+        return
+    for entry in entries:
+        try:
+            customer = bool(check(reviewer.email, entry.target))
+        except Exception:  # noqa: BLE001
+            log.exception("keel_reviews: the customer check failed")
+            return
+        if customer != entry.customer:
+            entry.customer = customer
+            Entry.objects.filter(pk=entry.pk).update(customer=customer, updated_at=timezone.now())
+
+
+def notify(request, entry: Entry) -> bool:
+    """Mail the host's ``notify`` addresses that an entry waits, with a link to it in the admin."""
+    addresses = setting("notify")
+    if not addresses:
+        return False
+    try:
+        antispam.rate_limit_global("review-notify", *setting("notify_limit"), "")
+    except antispam.SpamRejection:
+        return False
+    try:
+        path = reverse("admin:keel_reviews_entry_change", args=[entry.pk])
+        origin = setting("site_url")
+        target = str(entry.target)
+        context = {"entry": entry, "target_title": target,
+                   "admin_url": origin.rstrip("/") + path if origin else request.build_absolute_uri(path)}
+        for address in addresses:
+            mail_sender()(subject=_("New comment to approve: {page}").format(page=target), to=address,
+                          template=setting("notify_email_template"), context=context)
+    except Exception:  # noqa: BLE001 - a mail failure must not lose the comment
+        log.exception("keel_reviews: the notice about entry %s failed", entry.pk)
+        return False
+    return True
 
 
 def verify_token(reviewer: Reviewer) -> str:
@@ -378,6 +457,7 @@ def verify(token: str) -> Reviewer | None:
     if reviewer.email_verified_at is None:
         reviewer.email_verified_at = timezone.now()
         reviewer.save(update_fields=["email_verified_at", "updated_at"])
+        mark_customer(reviewer, reviewer.entries.all())
     return reviewer
 
 

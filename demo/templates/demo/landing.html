@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Tool</title>
+<style>:root { color-scheme: light dark; } body { margin: 0 auto; max-width: 72rem; padding: 1rem; font: 1rem/1.6 system-ui, sans-serif; }</style>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "SoftwareApplication", "@id": "/tool#app", "name": "The Tool"}]}</script>
+</head>
+<body>
+<h1>The Tool</h1>
+<div data-acme-reviews="line" data-acme-page="/tool" data-acme-anchor="reviews"></div>
+<section id="reviews"><h2>Reviews</h2><div data-acme-reviews="full" data-acme-page="/tool"></div></section>
+<section data-acme-reviews="strip" data-acme-anchor="reviews"><div hidden><h2>Latest reviews</h2><div data-acme-place></div></div></section>
+<script type="module">
+import { mount } from "{% url 'landing_file' look 'js' %}";
+document.querySelectorAll("[data-acme-reviews]").forEach((spot) => mount(spot, "{% url 'landing_file' look 'css' %}"));
+</script>
+</body>
+</html>

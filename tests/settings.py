@@ -38,3 +38,5 @@ KEEL_REVIEWS = {
     },
     "brokers": "tests.models.broker_choices",
 }
+KEEL_REVIEWS["profiles"]["landing"] = {**presets.PRODUCT, "brokers": True, "targets": ["keel_reviews.page"]}
+KEEL_REVIEWS["pages"] = {"/tool": {"title": "The Tool", "profile": "landing"}, "/bad": {"title": "Bad", "profile": "news"}}

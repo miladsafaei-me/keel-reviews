@@ -1,0 +1,7 @@
+A comment waits for your approval on "{{ target_title|safe }}".
+
+{{ entry.first_name|safe }} {{ entry.last_name|safe }}{% if entry.rating %}, {{ entry.rating }} of 5 stars{% endif %}:
+
+{{ entry.body|safe }}
+
+Approve, edit or reject it: {{ admin_url }}
