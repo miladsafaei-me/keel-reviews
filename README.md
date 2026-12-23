@@ -21,7 +21,7 @@ a mail to the staff for each waiting entry, the customer mark, and the queue on 
 ## Install
 
 ```
-keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.4.1
+keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.4.2
 keel-web[antispam] @ git+https://github.com/miladsafaei-me/keel-web@v0.16.0
 ```
 

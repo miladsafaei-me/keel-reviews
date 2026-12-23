@@ -119,7 +119,7 @@ function numbers(answer) {
   if (!sum.rated) return null;
   return box("div", "numbers",
     box("div", "average", box("p", "average-figure", sum.average.toFixed(1)), stars(sum.average),
-      box("p", "average-count", sum.rated === 1 ? "1 review" : sum.rated + " reviews")),
+      box("p", "average-count", (sum.rated === 1 ? T.count_one : T.count).replace("{count}", sum.rated))),
     box("ul", "bars", sum.stars.map((row) => {
       const fill = box("span", "bar-fill");
       fill.style.width = row.percent + "%";

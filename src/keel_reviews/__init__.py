@@ -1,3 +1,3 @@
 """Keel Reviews: comments and reviews attached to any model of a Django site."""
 
-__version__ = "0.4.1"
+__version__ = "0.4.2"

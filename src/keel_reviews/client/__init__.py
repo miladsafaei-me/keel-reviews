@@ -55,6 +55,8 @@ TEXTS = {
     "weakest_shown": "Weakest",
     "uses_with": "Uses it with",
     "sort": "Sort reviews",
+    "count": "{count} reviews",
+    "count_one": "1 review",
     "line": "{average} of 5 from {count} trader reviews",
     "line_one": "{average} of 5 from 1 trader review",
 }
