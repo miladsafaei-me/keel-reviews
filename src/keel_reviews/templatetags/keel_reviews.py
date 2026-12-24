@@ -5,6 +5,7 @@
     {{ reviews.target }}   the signed token the form and the list endpoint carry
     {{ reviews.entries }}  approved top-level entries, each with .approved_replies
     {{ reviews.count }}    every approved entry, replies included
+    {{ reviews.samples }}  sample entries are among them (only ever for signed-in staff)
     {{ reviews.form }}     what the profile's form asks (fields.form_schema)
     {{ reviews.summary }}  average, stars and criteria (services.summary)
     {{ reviews.schema }}   aggregateRating and review for the host's own JSON-LD node, or None (services.schema)
@@ -25,13 +26,14 @@ from keel_reviews.conf import profile as get_profile
 register = template.Library()
 
 
-@register.simple_tag
-def keel_reviews_thread(obj, profile, newest_first=False):
-    entries, count = services.thread(obj, newest_first=newest_first)
+@register.simple_tag(takes_context=True)
+def keel_reviews_thread(context, obj, profile, newest_first=False):
+    samples = services.shows_samples(context.get("request"))
+    entries, count = services.thread(obj, newest_first=newest_first, samples=samples)
     rules = get_profile(profile)
     numbers = services.summary(entries, rules) if rules else None
     return {"target": services.target_token(obj, profile), "entries": entries, "count": count,
-            "form": fields.form_schema(rules), "summary": numbers, "schema": services.schema(entries, numbers, rules)}
+            "samples": any(entry.is_sample for entry in entries), "form": fields.form_schema(rules), "summary": numbers, "schema": services.schema(entries, numbers, rules)}
 
 
 @register.simple_tag

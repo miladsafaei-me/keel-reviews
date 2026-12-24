@@ -49,13 +49,13 @@ class OfficialReplyInline(admin.StackedInline):
 
 class EntryAdmin(admin.ModelAdmin):
     list_display = ("excerpt", "name", "reviewer_email", "verified", "on_page", "profile", "rating", "pictures",
-                    "proof", "customer", "helpful", "reports", "status", "created_at")
-    list_filter = ("status", ReportedFilter, "profile", "rating", "customer", "deposit", "created_at")
+                    "proof", "is_sample", "customer", "helpful", "reports", "status", "created_at")
+    list_filter = ("status", ReportedFilter, "profile", "rating", "customer", "is_sample", "deposit", "created_at")
     inlines = [OfficialReplyInline]
     search_fields = ("first_name", "last_name", "reviewer__email", "body")
     list_select_related = ("reviewer", "content_type")
     readonly_fields = ("review", "public_pictures", "proof_pictures", "content_type", "object_id", "profile", "reviewer", "parent", "ip_hash",
-                       "proof_verified_at", "customer", "imported_from", "created_at", "updated_at", "approved_at")
+                       "proof_verified_at", "customer", "is_sample", "imported_from", "created_at", "updated_at", "approved_at")
     fields = ("status", "first_name", "last_name", "body", "best_part", "weakest_part", *readonly_fields)
     date_hierarchy = "created_at"
     list_per_page = 50

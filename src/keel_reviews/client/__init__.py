@@ -28,6 +28,8 @@ LOOK = {
     "byline": ("top", "bottom"),
     "bars": ("thin", "thick", "blocks"),
     "form": ("box", "plain", "tint"),
+    # Where the home slider's two arrows sit.
+    "steps": ("above", "below", "center", "split"),
 }
 
 TOKENS = ("ink", "soft", "line", "edge", "surface", "tint", "field", "accent", "on-accent", "star", "danger", "radius", "pill")
@@ -57,6 +59,11 @@ TEXTS = {
     "sort": "Sort reviews",
     "count": "{count} reviews",
     "count_one": "1 review",
+    "slider": "Reviews from every page",
+    "previous": "Previous reviews",
+    "next": "More reviews",
+    "read_on": "Read it on {page}",
+    "samples": "Sample reviews for checking the design. Only signed-in staff see them.",
     "line": "{average} of 5 from {count} trader reviews",
     "line_one": "{average} of 5 from 1 trader review",
 }

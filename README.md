@@ -18,10 +18,12 @@ replies, the "Proof verified" mark, JSON-LD, and the import of old keel-cms comm
 **v0.4:** reviews on pages with no model (static landings), a ready browser widget cut to the host's prefix and look,
 a mail to the staff for each waiting entry, the customer mark, and the queue on a django-unfold admin.
 
+**v0.5:** sample reviews only signed-in staff see, a slider in place of the home strip, and a link to one review.
+
 ## Install
 
 ```
-keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.4.2
+keel-reviews @ git+https://github.com/miladsafaei-me/keel-reviews@v0.5.0
 keel-web[antispam] @ git+https://github.com/miladsafaei-me/keel-web@v0.16.0
 ```
 
@@ -185,7 +187,11 @@ end). It needs a browser from 2023 on. With the prefix `acme` a page carries one
 |---|---|
 | `<div data-acme-reviews="full" data-acme-page="/tool"></div>` | Numbers, list and form; the numbers join the page's own `SoftwareApplication` or `Product` JSON-LD node by its `@id` |
 | `<div data-acme-reviews="line" data-acme-page="/tool" data-acme-anchor="reviews"></div>` | One line, the average with a link to the full section; nothing while there is no review |
-| `<section data-acme-reviews="strip" data-acme-anchor="reviews"><div hidden>heading, <div data-acme-place></div></div></section>` | The three newest reviews of all pages; stays hidden while there is none |
+| `<section data-acme-reviews="strip" data-acme-anchor="reviews"><div hidden>heading, <div data-acme-place></div></div></section>` | A slider of up to twelve reviews, every page's newest before any page's second; each card leads to `<page>#<anchor>-<id>`. Stays hidden while there is none |
+
+A `full` element sits inside an element with an `id`, the section's anchor, and each review gets `<id>-<number>`. An
+address ending that way opens on its review. The review is not in the page yet, so the page's script first scrolls to
+the section named before the number.
 
 Load the module when the element comes near the screen, so the page's own speed does not change. `import()` works on
 a page with no script policy. A `strict-dynamic` policy with hashes blocks `import()`, so there the page's script adds the
@@ -202,6 +208,16 @@ document.head.append(script);
 
 `/tool` in the demo
 shows it, and `/tool/1` and `/tool/2` two other looks.
+
+## Sample reviews
+
+For judging a live page's design: `manage.py keel_reviews_samples samples.json` (or `-` for standard input) loads them,
+`--clear` removes them with their pictures. The command's docstring names every field. Only a request from a signed-in
+staff member ever gets a sample (`services.shows_samples`), with a line above the list that says so. A visitor's list,
+count, average, slider and JSON-LD never hold one, and no setting changes that: an invented review shown to a visitor is
+a false one. A server-rendered page must not be cached for a request with a session.
+
+A host that draws its own slider on the server calls `services.latest_of(profile, [querysets], limit, samples=...)`.
 
 ## Old comments
 

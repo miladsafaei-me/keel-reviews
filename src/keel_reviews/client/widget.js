@@ -114,6 +114,9 @@ function card(entry, reply) {
     (entry.replies || []).length > 0 && box("ol", "replies", entry.replies.map((row) => el("li", null, card(row, null)))));
 }
 
+/* Samples reach signed-in staff only. The line above them keeps anybody from taking one for a customer's words. */
+const sampleNote = (answer) => answer.samples > 0 && box("p", "sample-note", T.samples);
+
 function numbers(answer) {
   const sum = answer.summary;
   if (!sum.rated) return null;
@@ -311,6 +314,8 @@ function full(spot) {
   const note = el("p", { class: cls("status"), role: "status" });
   const write = el("button", { type: "button", class: cls("button"), "aria-expanded": "false" }, T.write);
   const sorter = el("select", { class: cls("input") + " " + cls("sort"), "aria-label": T.sort }, SORTS.map(([value, label]) => el("option", { value }, label)));
+  const holder = spot.closest("[id]");
+  const mark = holder ? holder.id + "-" : "";
   let page = 1;
 
   const close = () => { formSpot.replaceChildren(); write.setAttribute("aria-expanded", "false"); write.focus(); };
@@ -328,13 +333,26 @@ function full(spot) {
   write.addEventListener("click", () => (write.getAttribute("aria-expanded") === "true" ? close() : open(null)));
 
   const fill = (answer, add) => {
-    const rows = answer.entries.map((entry) => el("li", null, card(entry, open)));
+    const rows = answer.entries.map((entry) => el("li", { id: mark && mark + entry.id, tabindex: mark && -1 }, card(entry, open)));
     if (add) list.append(...rows); else list.replaceChildren(...rows);
     more.hidden = answer.page >= answer.pages;
     page = answer.page;
   };
   const load = (number) => ask({ target, sort: sorter.value, page: number }).then((answer) => { fill(answer, number > 1); return answer; })
     .catch(() => { note.textContent = OFFLINE; });
+  /* An address that ends in "#<section>-<number>" asks for one review: load up to it, show it, mark it. */
+  const call = async () => {
+    const wanted = decodeURIComponent(location.hash.slice(1));
+    if (!mark || !wanted.startsWith(mark) || !/^\d+$/.test(wanted.slice(mark.length))) return;
+    while (!document.getElementById(wanted) && !more.hidden) if (!await load(page + 1)) return;
+    const row = document.getElementById(wanted);
+    if (!row) return;
+    list.querySelectorAll("." + cls("called")).forEach((node) => node.classList.remove(cls("called")));
+    row.classList.add(cls("called"));
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "start" });
+  };
+  window.addEventListener("hashchange", call);
   sorter.addEventListener("change", () => load(1));
   more.addEventListener("click", () => load(page + 1));
 
@@ -345,22 +363,48 @@ function full(spot) {
     spot.replaceChildren(el("div", { class: cls("frame") + (head ? "" : " " + cls("frame-bare")) },
       head,
       box("div", "main",
+        sampleNote(answer),
         box("div", "tools", !any && box("p", "empty", T.empty), any && answer.entries.length > 1 && sorter, write),
         note, formSpot, any && list, any && more)));
     describe(answer.schema);
+    return call();
   });
 }
 
+/* The home page's slider. Each card leads to the same review on the page it was written for. */
 function strip(spot) {
-  return ask({ latest: 3 }).then((answer) => {
+  return ask({ latest: 12 }).then((answer) => {
     if (!answer.entries.length) return;
-    const list = box("ul", "strip", answer.entries.map((entry) => el("li", { class: cls("entry") },
+    const rail = el("ul", { class: cls("strip"), tabindex: 0, "aria-label": T.slider }, answer.entries.map((entry) => el("li", { class: cls("entry") },
       box("p", "score", stars(entry.rating)),
       box("p", "text", entry.body.length > 220 ? entry.body.slice(0, 217).trimEnd() + "..." : entry.body),
       byline(entry),
-      el("p", { class: cls("on") }, el("a", { href: entry.page.url + "#" + spot.dataset.rvxAnchor }, entry.page.title)))));
-    spot.querySelector("[data-rvx-place]").replaceChildren(list);
+      el("p", { class: cls("on") }, el("a", { href: entry.page.url + "#" + spot.dataset.rvxAnchor + "-" + entry.id }, T.read_on.replace("{page}", entry.page.title))))));
+    const calm = matchMedia("(prefers-reduced-motion: reduce)");
+    const step = (way) => rail.scrollBy({ left: way * rail.clientWidth * 0.9, behavior: calm.matches ? "auto" : "smooth" });
+    const arrow = (way, label) => {
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("viewBox", "0 0 20 20");
+      svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", way < 0 ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5");
+      svg.append(path);
+      return el("button", { type: "button", class: cls("step"), "aria-label": label, on: { click: () => step(way) } }, svg);
+    };
+    const back = arrow(-1, T.previous);
+    const next = arrow(1, T.next);
+    const steps = box("div", "steps", back, next);
+    const refresh = () => {
+      const room = rail.scrollWidth - rail.clientWidth;
+      steps.hidden = room < 8;
+      back.disabled = rail.scrollLeft < 8;
+      next.disabled = rail.scrollLeft > room - 8;
+    };
+    rail.addEventListener("scroll", refresh, { passive: true });
+    spot.querySelector("[data-rvx-place]").replaceChildren(...[sampleNote(answer), box("div", "slider", rail, steps)].filter(Boolean));
     spot.firstElementChild.hidden = false;
+    new ResizeObserver(refresh).observe(rail);
   });
 }
 

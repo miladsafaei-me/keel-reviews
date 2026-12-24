@@ -101,8 +101,17 @@ def _target_filter(content_type, object_id) -> Q:
     return Q(content_type=content_type, object_id=str(object_id))
 
 
-def approved(content_type, object_id):
-    return Entry.objects.filter(_target_filter(content_type, object_id), status=Entry.APPROVED)
+def approved(content_type, object_id, *, samples: bool = False):
+    """The entries a visitor may see. ``samples`` adds the sample ones, for a request ``shows_samples`` said yes to."""
+    rows = Entry.objects.filter(_target_filter(content_type, object_id), status=Entry.APPROVED)
+    return rows if samples else rows.filter(is_sample=False)
+
+
+def shows_samples(request) -> bool:
+    """Whether this request may see sample entries: a signed-in staff member's only. An invented review must never
+    reach a visitor, so there is no setting that widens this."""
+    user = getattr(request, "user", None)
+    return bool(user is not None and user.is_authenticated and user.is_active and user.is_staff)
 
 
 def _with_card_data(entries):
@@ -111,10 +120,10 @@ def _with_card_data(entries):
         Prefetch("images", queryset=EntryImage.published.all(), to_attr="prefetched_images"), "official_replies")
 
 
-def thread(obj, *, newest_first: bool = False, limit: int | None = None) -> tuple[list, int]:
+def thread(obj, *, newest_first: bool = False, limit: int | None = None, samples: bool = False) -> tuple[list, int]:
     """The approved entries of ``obj``: (top-level entries each with ``approved_replies``, count of all of them)."""
     content_type = ContentType.objects.get_for_model(obj)
-    rows = list(_with_card_data(approved(content_type, obj.pk)))
+    rows = list(_with_card_data(approved(content_type, obj.pk, samples=samples)))
     replies: dict[int, list] = {}
     for row in rows:
         if row.parent_id:
@@ -153,8 +162,9 @@ def summary(entries, profile) -> dict:
 
 def schema(entries, numbers: dict, profile) -> dict | None:
     """The ``aggregateRating`` and ``review`` properties for the host's own JSON-LD node of the target, from what the
-    page shows (``numbers`` is ``summary``). None without stars, or when the profile names no schema type (news)."""
-    if not profile["schema"] or not numbers["rated"]:
+    page shows (``numbers`` is ``summary``). None without stars, when the profile names no schema type (news), or when
+    a sample is among them."""
+    if not profile["schema"] or not numbers["rated"] or any(entry.is_sample for entry in entries):
         return None
     scale = {"bestRating": 5, "worstRating": 1}
     return {
@@ -206,11 +216,11 @@ def serialize(entry: Entry) -> dict:
 
 
 def page(content_type, object_id, profile, *, number: int = 1, sort: str = "oldest", stars: int | None = None,
-         verified: bool = False) -> dict:
+         verified: bool = False, samples: bool = False) -> dict:
     """One page of the approved top-level entries, each with its approved replies. ``stars`` and ``verified`` narrow
     the entries; ``count`` and ``summary`` always describe all of them, ``matches`` the narrowed ones."""
     size = setting("page_size")
-    base = approved(content_type, object_id)
+    base = approved(content_type, object_id, samples=samples)
     every_top = base.filter(parent__isnull=True)
     top = every_top
     if stars:
@@ -235,20 +245,56 @@ def page(content_type, object_id, profile, *, number: int = 1, sort: str = "olde
         "schema": schema(rows, numbers, profile),
         "page": number,
         "pages": pages,
+        "samples": base.filter(is_sample=True).count() if samples else 0,
         "entries": [serialize(row) for row in rows],
     }
 
 
-def latest(limit: int) -> dict:
+def newest_per_target(base, limit: int) -> list:
+    """``limit`` entries of ``base`` for a slider: the newest of every target first, then every target's second, so one
+    busy page does not fill it. Whatever the stars, so it never picks only the good ones."""
+    turns: dict[tuple, int] = {}
+    order = []
+    for pk, content_type, object_id in base.order_by("-created_at").values_list("pk", "content_type_id", "object_id")[:500]:
+        turn = turns[(content_type, object_id)] = turns.get((content_type, object_id), 0) + 1
+        order.append((turn, len(order), pk))
+    chosen = [pk for _turn, _place, pk in sorted(order)[:limit]]
+    rows = {row.pk: row for row in _with_card_data(Entry.objects.filter(pk__in=chosen))}
+    return [rows[pk] for pk in chosen if pk in rows]
+
+
+def latest_of(profile_name: str, targets, limit: int, *, samples: bool = False) -> list:
+    """The slider's entries for a host that draws it on the server, each with its ``target``. ``targets`` are the
+    querysets of what the public may open, one per model of the profile."""
+    base = Entry.objects.filter(profile=profile_name, status=Entry.APPROVED, parent__isnull=True)
+    if not samples:
+        base = base.filter(is_sample=False)
+    shown = {}
+    for queryset in targets:
+        content_type = ContentType.objects.get_for_model(queryset.model)
+        keys = set(base.filter(content_type=content_type).values_list("object_id", flat=True))
+        shown.update({(content_type.pk, str(row.pk)): row for row in queryset.filter(pk__in=keys)})
+    allowed = Q(pk__in=[])
+    for content_type in {key[0] for key in shown}:
+        allowed |= Q(content_type=content_type, object_id__in=[key[1] for key in shown if key[0] == content_type])
+    rows = newest_per_target(base.filter(allowed), limit)
+    for row in rows:
+        row.target = shown[(row.content_type_id, row.object_id)]
+    return rows
+
+
+def latest(limit: int, *, samples: bool = False) -> dict:
     """The newest approved entries with stars from the declared pages, each with its page's title and path: the
-    strip a home page shows. Newest first whatever the stars, so the strip never picks only the good ones."""
+    slider a home page shows (``newest_per_target``)."""
     titles = {path: page["title"] for path, page in declared_pages().items()}
     content_type = ContentType.objects.get_for_model(Page)
     pages = {str(row.pk): row for row in Page.objects.filter(path__in=titles)}
     base = Entry.objects.filter(content_type=content_type, object_id__in=pages, status=Entry.APPROVED,
                                 parent__isnull=True, rating__isnull=False)
-    rows = _with_card_data(base).order_by("-created_at")[:limit]
-    return {"count": base.count(), "entries": [
+    if not samples:
+        base = base.filter(is_sample=False)
+    rows = newest_per_target(base, limit)
+    return {"count": base.count(), "samples": base.filter(is_sample=True).count() if samples else 0, "entries": [
         {**serialize(row), "page": {"title": titles[pages[row.object_id].path], "url": pages[row.object_id].path}}
         for row in rows]}
 
@@ -465,7 +511,7 @@ def recount(reviewer_ids) -> None:
     """Store each reviewer's number of approved entries (the trust rule reads it)."""
     counts = dict(
         Reviewer.objects.filter(pk__in=list(reviewer_ids))
-        .annotate(n=Count("entries", filter=Q(entries__status=Entry.APPROVED)))
+        .annotate(n=Count("entries", filter=Q(entries__status=Entry.APPROVED, entries__is_sample=False)))
         .values_list("pk", "n")
     )
     for pk, n in counts.items():
@@ -521,6 +567,8 @@ def vote(request, entry_id: int) -> tuple[int, dict]:
     if request.headers.get("Sec-Fetch-Site") == "cross-site":
         return 403, refused
     entry = Entry.objects.filter(pk=entry_id, status=Entry.APPROVED).first()
+    if entry is not None and entry.is_sample and not shows_samples(request):
+        entry = None
     ip = antispam.client_ip(request)
     voter = _voter(ip, entry_id)
     if entry is None or not voter or kind not in dict(EntryVote.KIND_CHOICES):

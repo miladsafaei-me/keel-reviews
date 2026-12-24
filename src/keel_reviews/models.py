@@ -124,6 +124,8 @@ class Entry(models.Model):
         null=True, blank=True, help_text="When staff looked at the author's proof and found it genuine.")
     customer = models.BooleanField(
         default=False, help_text="The author was a customer when the email address was last checked.")
+    is_sample = models.BooleanField(
+        default=False, help_text="Made for judging the design. Only signed-in staff ever see it on the site.")
     imported_from = models.CharField(
         max_length=120, blank=True, help_text="The old comment this entry was copied from (app.model:pk).")
 
