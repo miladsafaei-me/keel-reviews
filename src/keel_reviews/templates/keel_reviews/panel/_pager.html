@@ -1,0 +1,10 @@
+{% comment %}Previous and next under a list. Input: page_obj, and query (the filters, without the page).{% endcomment %}
+{% if page_obj.has_other_pages %}
+<nav class="krp-pager" aria-label="Pages">
+  <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}, {{ page_obj.paginator.count }} in all</span>
+  <span class="krp-pager-links">
+    {% if page_obj.has_previous %}<a class="krp-button" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+    {% if page_obj.has_next %}<a class="krp-button" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+  </span>
+</nav>
+{% endif %}

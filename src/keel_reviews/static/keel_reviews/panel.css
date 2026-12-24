@@ -1,0 +1,203 @@
+/*
+  The staff pages of keel_reviews (panel.py), drawn inside the host's panel. The colours are the ramps every panel
+  stylesheet of the TailAdmin family defines (--color-brand-*, --color-gray-*), so the pages take each site's own
+  look and nothing has to be compiled again. The panel puts .dark on the body.
+*/
+.krp {
+  --krp-surface: #fff;
+  --krp-soft: var(--color-gray-50);
+  --krp-line: var(--color-gray-200);
+  --krp-edge: var(--color-gray-300);
+  --krp-ink: var(--color-gray-800);
+  --krp-text: var(--color-gray-700);
+  --krp-muted: var(--color-gray-500);
+  --krp-link: var(--color-brand-600);
+  --krp-field: #fff;
+  --krp-good: var(--color-success-700);
+  --krp-good-wash: var(--color-success-50);
+  --krp-good-edge: color-mix(in srgb, var(--color-success-500) 45%, transparent);
+  --krp-warn: var(--color-warning-700);
+  --krp-warn-wash: var(--color-warning-50);
+  --krp-bad: var(--color-error-700);
+  --krp-bad-wash: var(--color-error-50);
+  --krp-star: #b86e00;
+  --krp-gap: 1rem;
+  --krp-pad: 1.25rem;
+  --krp-radius: 1rem;
+  --krp-radius-small: 0.5rem;
+  --krp-small: 0.8125rem;
+  --krp-body: 0.875rem;
+  --krp-tap: 2.75rem;
+  color-scheme: light;
+  color: var(--krp-text);
+  font-size: var(--krp-body);
+  line-height: 1.5;
+}
+.dark .krp {
+  --krp-surface: rgb(255 255 255 / 0.03);
+  --krp-soft: rgb(255 255 255 / 0.05);
+  --krp-line: rgb(255 255 255 / 0.1);
+  --krp-edge: rgb(255 255 255 / 0.2);
+  --krp-ink: rgb(255 255 255 / 0.92);
+  --krp-text: rgb(255 255 255 / 0.8);
+  --krp-muted: rgb(255 255 255 / 0.62);
+  --krp-link: color-mix(in srgb, var(--color-brand-500) 45%, white);
+  --krp-field: rgb(0 0 0 / 0.2);
+  --krp-good: color-mix(in srgb, var(--color-success-500) 60%, white);
+  --krp-good-wash: color-mix(in srgb, var(--color-success-500) 14%, transparent);
+  --krp-warn: color-mix(in srgb, var(--color-warning-700) 25%, #ffd58a);
+  --krp-warn-wash: rgb(255 190 80 / 0.14);
+  --krp-bad: color-mix(in srgb, var(--color-error-500) 50%, white);
+  --krp-bad-wash: color-mix(in srgb, var(--color-error-500) 16%, transparent);
+  --krp-star: #f0b23c;
+  color-scheme: dark;
+}
+/* A brand as light as yellow, or as dark as navy, still has to read as link text on the page's ground. */
+@supports (color: oklch(from red l c h)) {
+  .krp { --krp-link: oklch(from var(--color-brand-600) min(l, 0.5) c h); }
+  .dark .krp { --krp-link: oklch(from var(--color-brand-500) max(l, 0.78) c h); }
+}
+.krp, .krp-main, .krp-side, .krp-form { display: grid; gap: var(--krp-gap); align-content: start; min-width: 0; }
+.krp-card { background: var(--krp-surface); border: 1px solid var(--krp-line); border-radius: var(--krp-radius); }
+.krp-break { overflow-wrap: anywhere; }
+.krp-danger-text { color: var(--krp-bad); }
+.krp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.krp :focus-visible { outline: 2px solid var(--krp-link); outline-offset: 2px; }
+
+.krp-link { color: var(--krp-link); font-weight: 500; }
+.krp-link:hover { text-decoration: underline; }
+
+.krp-tabs { display: flex; gap: 0.25rem; overflow-x: auto; border-bottom: 1px solid var(--krp-line); scrollbar-width: none; }
+.krp-tab {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: var(--krp-tap); padding: 0 0.875rem;
+  border-bottom: 2px solid transparent; color: var(--krp-muted); font-weight: 500; white-space: nowrap;
+}
+.krp-tab:hover { color: var(--krp-ink); }
+.krp-tab:focus-visible { outline-offset: -2px; }
+.krp-tab[aria-current] { color: var(--krp-link); border-bottom-color: currentColor; }
+.krp-tab-count {
+  min-width: 1.5rem; padding: 0 0.4rem; border-radius: 1rem; background: color-mix(in srgb, var(--krp-ink) 9%, transparent); color: var(--krp-text);
+  font-size: 0.75rem; line-height: 1.5rem; text-align: center; font-variant-numeric: tabular-nums;
+}
+
+.krp-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem; padding: var(--krp-gap); }
+.krp-field { display: grid; align-content: start; gap: 0.375rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+.krp-filters .krp-field { flex: 1 1 8rem; }
+.krp-filters .krp-field-wide { flex: 3 1 16rem; }
+.krp-filter-buttons { display: flex; gap: 0.5rem; }
+.krp-label { padding: 0; color: var(--krp-text); font-size: var(--krp-small); font-weight: 500; }
+.krp-help { color: var(--krp-muted); font-size: var(--krp-small); }
+.krp-error { color: var(--krp-bad); font-size: var(--krp-small); }
+.krp-input,
+.krp-field input:not([type="checkbox"], [type="radio"]),
+.krp-field select,
+.krp-field textarea {
+  width: 100%; min-height: var(--krp-tap); padding: 0.5rem 0.75rem; border: 1px solid var(--krp-edge);
+  border-radius: var(--krp-radius-small); background-color: var(--krp-field); color: var(--krp-ink); font: inherit;
+}
+.krp-field textarea { resize: vertical; line-height: 1.6; }
+.krp select option { background: var(--color-gray-50); color: var(--color-gray-900); }
+.krp ::placeholder { color: var(--krp-muted); opacity: 1; }
+.has-error input, .has-error textarea, .has-error select { border-color: var(--krp-bad); }
+.krp-check, .krp-switch input { width: 1.125rem; height: 1.125rem; flex: none; accent-color: var(--color-brand-500); }
+.krp-switch { display: inline-flex; align-items: center; gap: 0.625rem; min-height: var(--krp-tap); color: var(--krp-text); }
+
+.krp-button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 2.5rem; padding: 0 1rem;
+  border: 1px solid var(--krp-edge); border-radius: var(--krp-radius-small); background: transparent;
+  color: var(--krp-text); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+.krp-button:hover { background: var(--krp-soft); color: var(--krp-ink); }
+.krp-button-quiet { border-color: transparent; color: var(--krp-link); }
+.krp-button-approve { border-color: var(--krp-good-edge); background: var(--krp-good-wash); color: var(--krp-good); }
+.krp-button-approve:hover { border-color: currentColor; background: var(--krp-good-wash); color: var(--krp-good); }
+.krp-button-danger { color: var(--krp-bad); }
+.krp-button-danger:hover { border-color: currentColor; background: var(--krp-bad-wash); color: var(--krp-bad); }
+.krp-button-primary { min-height: var(--krp-tap); padding: 0 1.5rem; border-color: transparent; background: var(--krp-ink); color: var(--krp-primary-ink, #fff); }
+.krp-button-primary:hover { background: var(--krp-text); color: var(--krp-primary-ink, #fff); }
+.dark .krp { --krp-primary-ink: var(--color-gray-900); }
+.krp [aria-busy="true"] .krp-button { opacity: 0.55; cursor: progress; }
+
+.krp-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.krp-choose-all { display: inline-flex; align-items: center; gap: 0.75rem; min-height: var(--krp-tap); margin-inline: var(--krp-pad) auto; color: var(--krp-muted); }
+.krp-bulk-action { flex: 0 1 15rem; }
+
+.krp-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.krp-row { min-width: 0; padding: var(--krp-pad); }
+.krp-row + .krp-row { border-top: 1px solid var(--krp-line); }
+.krp-row:target { background: var(--krp-soft); }
+.krp-entry { display: grid; gap: 0.625rem; min-width: 0; }
+.krp-entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
+.krp-entry-name { color: var(--krp-ink); font-size: 0.9375rem; font-weight: 600; overflow-wrap: anywhere; }
+.krp-entry-date { margin-inline-start: auto; color: var(--krp-muted); font-size: var(--krp-small); font-variant-numeric: tabular-nums; }
+.krp-entry-meta { display: flex; flex-wrap: wrap; gap: 0.125rem 1rem; color: var(--krp-muted); font-size: var(--krp-small); }
+.krp-entry-body { max-width: 75ch; color: var(--krp-text); line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
+.krp-entry-body.is-folded { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+.krp-more { justify-self: start; min-height: 2rem; color: var(--krp-link); font: inherit; font-weight: 500; cursor: pointer; }
+.krp-more:hover { text-decoration: underline; }
+.krp-entry-actions, .krp-status-form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.krp-entry-note:empty { display: none; }
+.krp-entry-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; color: var(--krp-text); }
+.krp-entry-note.is-bad { color: var(--krp-bad); }
+
+.krp-badge {
+  display: inline-flex; align-items: center; padding: 0 0.625rem; border-radius: 1rem; background: var(--krp-soft);
+  color: var(--krp-text); font-size: 0.75rem; font-weight: 500; line-height: 1.5rem; white-space: nowrap;
+}
+.krp-badge-good, [data-status="approved"] .krp-badge-status { background: var(--krp-good-wash); color: var(--krp-good); }
+.krp-badge-warn, [data-status="pending"] .krp-badge-status { background: var(--krp-warn-wash); color: var(--krp-warn); }
+.krp-badge-bad, [data-status="spam"] .krp-badge-status, [data-status="rejected"] .krp-badge-status { background: var(--krp-bad-wash); color: var(--krp-bad); }
+.krp-stars { display: inline-flex; font-size: 0.9375rem; line-height: 1; letter-spacing: 0.05em; }
+.krp-star { color: var(--krp-edge); }
+.krp-star.is-on { color: var(--krp-star); }
+
+/* The button of the status an entry already has is not offered. */
+[data-status="approved"] .krp-button[value="approved"],
+[data-status="rejected"] .krp-button[value="rejected"],
+[data-status="spam"] .krp-button[value="spam"] { display: none; }
+/* Decided just now: the row folds to its head and the note that can take the decision back. */
+.krp-row.is-decided :is(.krp-entry-meta, .krp-entry-body, .krp-more, .krp-entry-actions, .krp-check) { display: none; }
+
+.krp-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; color: var(--krp-muted); }
+.krp-pager-links { display: flex; gap: 0.5rem; }
+.krp-empty { padding: 3rem var(--krp-pad); color: var(--krp-muted); text-align: center; }
+
+.krp-section { display: grid; gap: var(--krp-gap); padding: var(--krp-pad); min-width: 0; }
+.krp-section-title { color: var(--krp-ink); font-size: 1rem; font-weight: 600; }
+.krp-outside-title { margin-block: 0.5rem 0.75rem; }
+.krp-pair { display: grid; gap: var(--krp-gap); grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.krp-segments { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 0.5rem; }
+.krp-segment {
+  display: flex; align-items: center; gap: 0.5rem; min-height: var(--krp-tap); padding: 0 0.75rem;
+  border: 1px solid var(--krp-edge); border-radius: var(--krp-radius-small); cursor: pointer;
+}
+.krp-segment input { width: 1rem; height: 1rem; flex: none; accent-color: var(--color-brand-500); }
+.krp-segment:hover { background: var(--krp-soft); }
+.krp-segment:has(input:checked) { border-color: var(--krp-link); background: var(--krp-soft); color: var(--krp-ink); font-weight: 600; }
+.krp-reply { display: grid; gap: var(--krp-gap); min-width: 0; }
+.krp-reply + .krp-reply { padding-top: var(--krp-gap); border-top: 1px solid var(--krp-line); }
+.krp-save { display: flex; }
+.krp-pictures { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.krp-picture { width: auto; max-width: min(100%, 30rem); height: auto; max-height: 24rem; border: 1px solid var(--krp-line); border-radius: var(--krp-radius-small); }
+.krp-facts { display: grid; gap: 0.625rem; margin: 0; }
+.krp-facts > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.75rem; }
+.krp-facts dt { color: var(--krp-muted); }
+.krp-facts dd { margin: 0; color: var(--krp-ink); }
+.krp-side-actions .krp-button { width: 100%; white-space: normal; }
+
+.krp-person { display: grid; gap: 0.625rem; }
+.krp-person-marks { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+
+@media (min-width: 64rem) {
+  .krp-columns { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
+  .krp-person { grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.6fr) auto; align-items: center; gap: var(--krp-gap); }
+}
+@media (max-width: 40rem) {
+  .krp { --krp-pad: 1rem; }
+  .krp-button, .krp-more { min-height: var(--krp-tap); }
+  .krp-choose-all { margin-inline: 0; flex: 1 0 100%; }
+  .krp-bulk-action { flex: 1 1 auto; }
+  .krp-entry-date { margin-inline-start: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .krp-button { transition: none; } }

@@ -1,0 +1,11 @@
+{% comment %}
+The status buttons of one entry. panel.js sends them without a reload; without the script the form posts and comes
+back. The stylesheet hides the button of the status the entry already has. Input: entry, here.
+{% endcomment %}
+<form class="krp-status-form" method="post" action="{% url 'keel_reviews_panel:status' entry.pk %}" data-krp-status>
+  {% csrf_token %}
+  <input type="hidden" name="next" value="{{ here }}">
+  <button class="krp-button krp-button-approve" type="submit" name="status" value="approved" aria-label="Approve {{ entry.display_name }}">Approve</button>
+  <button class="krp-button" type="submit" name="status" value="rejected" aria-label="Reject {{ entry.display_name }}">Reject</button>
+  <button class="krp-button" type="submit" name="status" value="spam" aria-label="Mark {{ entry.display_name }} as spam">Spam</button>
+</form>

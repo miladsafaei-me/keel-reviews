@@ -1,0 +1,6 @@
+{% comment %}One button of the side column that runs a bulk action on this entry. Input: entry, action, label, next, and optional confirm and tone.{% endcomment %}
+<form method="post" action="{% url 'keel_reviews_panel:action' %}"{% if confirm %} data-krp-confirm="{{ confirm }}"{% endif %}>
+  {% csrf_token %}
+  <input type="hidden" name="entry" value="{{ entry.pk }}"><input type="hidden" name="next" value="{{ next }}">
+  <button class="krp-button{% if tone %} krp-button-{{ tone }}{% endif %}" type="submit" name="action" value="{{ action }}">{{ label }}</button>
+</form>

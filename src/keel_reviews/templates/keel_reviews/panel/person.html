@@ -1,0 +1,55 @@
+{% extends "keel_reviews/panel/base.html" %}
+{% block page_actions %}<span class="krp"><a class="krp-button" href="{{ back_url }}">All {{ words.people }}</a></span>{% endblock %}
+{% block content %}
+<div class="krp krp-columns" id="krp-person" data-krp-list>
+  <div class="krp-main">
+    <form class="krp-form" method="post">
+      {% csrf_token %}
+      <section class="krp-card krp-section" aria-labelledby="krp-person-title">
+        <h3 class="krp-section-title" id="krp-person-title">Name and access</h3>
+        {% if form.non_field_errors %}<div class="krp-error">{{ form.non_field_errors }}</div>{% endif %}
+        <div class="krp-pair">
+          {% include "keel_reviews/panel/_field.html" with field=form.first_name %}
+          {% include "keel_reviews/panel/_field.html" with field=form.last_name %}
+        </div>
+        <p class="krp-help">A new name is used from their next {{ words.entry }} on. Those already sent keep theirs.</p>
+        {% include "keel_reviews/panel/_field.html" with field=form.blocked %}
+        <div class="krp-save"><button class="krp-button krp-button-primary" type="submit">Save changes</button></div>
+      </section>
+    </form>
+
+    {% if may_edit_entries %}
+    <section aria-labelledby="krp-written-title">
+      <h3 class="krp-section-title krp-outside-title" id="krp-written-title">What they sent</h3>
+      {% if entries %}
+      <ul class="krp-rows krp-card">{% for entry in entries %}{% include "keel_reviews/panel/_row.html" %}{% endfor %}</ul>
+      {% include "keel_reviews/panel/_pager.html" %}
+      {% else %}<p class="krp-card krp-empty">Nothing yet.</p>{% endif %}
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="krp-side" aria-label="About this {{ words.person }}">
+    <section class="krp-card krp-section">
+      <h3 class="krp-section-title">Details</h3>
+      <dl class="krp-facts">
+        <div><dt>Email</dt><dd class="krp-break">{{ person.email }}</dd></div>
+        <div><dt>Verified</dt><dd>{% if person.email_verified_at %}{{ person.email_verified_at|date:"j M Y, H:i" }}{% else %}Not yet{% endif %}</dd></div>
+        {% if person.verify_sent_at %}<div><dt>Link last sent</dt><dd>{{ person.verify_sent_at|date:"j M Y, H:i" }}</dd></div>{% endif %}
+        <div><dt>Approved</dt><dd>{{ person.approved_count }}</dd></div>
+        <div><dt>Skips the queue</dt><dd>{{ person.is_trusted|yesno:"Yes,No" }}</dd></div>
+        {% if person.user %}<div><dt>Account</dt><dd class="krp-break">{{ person.user }}</dd></div>{% endif %}
+        <div><dt>First seen</dt><dd>{{ person.created_at|date:"j M Y, H:i" }}</dd></div>
+      </dl>
+    </section>
+    {% if may_delete %}
+    <section class="krp-card krp-section krp-side-actions">
+      <h3 class="krp-section-title">More actions</h3>
+      <form method="post" action="{% url 'keel_reviews_panel:person_delete' person.pk %}" data-krp-confirm="Delete this {{ words.person }} and everything they wrote, for good?">
+        {% csrf_token %}<button class="krp-button krp-button-danger" type="submit">Delete with everything they wrote</button>
+      </form>
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

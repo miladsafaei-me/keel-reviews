@@ -80,6 +80,17 @@ DEFAULTS = {
     "verify_template": "keel_reviews/verify.html",
     # Absolute origin for the link in the email, without a trailing slash. Empty builds it from the request.
     "site_url": "",
+    # The staff pages (panel.py): what differs from PANEL_DEFAULTS below.
+    "panel": {},
+}
+
+# keel-web's panel shell. A host with a shell of its own names its base template (it fills the blocks extra_head,
+# page_actions, content and extra_js, and shows page_title, page_pretitle and page_subtitle) and, when that shell needs
+# nothing in the context, "django.shortcuts.render".
+PANEL_DEFAULTS = {
+    "base_template": "keel_web_admin/base_admin.html",
+    "render": "keel_web.admin_shell.context.render_panel",
+    "words": {"entry": "review", "entries": "reviews", "person": "reviewer", "people": "reviewers"},
 }
 
 
@@ -110,6 +121,14 @@ PROFILE_DEFAULTS = {
 def setting(key):
     """Return ``KEEL_REVIEWS[key]`` or the package default."""
     return getattr(settings, "KEEL_REVIEWS", {}).get(key, DEFAULTS[key])
+
+
+def panel_setting(key: str):
+    """``KEEL_REVIEWS["panel"][key]`` or its default; the words a host leaves out keep theirs."""
+    given = setting("panel").get(key)
+    if key == "words":
+        return {**PANEL_DEFAULTS["words"], **(given or {})}
+    return PANEL_DEFAULTS[key] if given is None else given
 
 
 def profile(name: str) -> dict | None:

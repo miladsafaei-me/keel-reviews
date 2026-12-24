@@ -1,0 +1,4 @@
+{% extends panel_base %}
+{% load static %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'keel_reviews/panel.css' %}">{% endblock %}
+{% block extra_js %}{{ block.super }}<script src="{% static 'keel_reviews/panel.js' %}" defer></script>{% endblock %}

@@ -1,0 +1,62 @@
+{% extends "keel_reviews/panel/base.html" %}
+{% block content %}
+<section class="krp" id="krp-entries" data-krp-list>
+  <nav class="krp-tabs" aria-label="Status">
+    {% for tab in tabs %}
+    <a class="krp-tab" href="{{ tab.url }}"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="krp-tab-count" data-krp-count="{{ tab.key }}">{{ tab.count }}</span></a>
+    {% endfor %}
+  </nav>
+
+  <form class="krp-card krp-filters" method="get" role="search">
+    {% if asked.status %}<input type="hidden" name="status" value="{{ asked.status }}">{% endif %}
+    <label class="krp-field krp-field-wide"><span class="krp-label">Search</span>
+      <input class="krp-input" type="search" name="q" value="{{ asked.q|default:'' }}" placeholder="Name, email or text"></label>
+    {% if rated %}
+    <label class="krp-field"><span class="krp-label">Stars</span>
+      <select class="krp-input" name="stars" data-krp-submit>
+        <option value="">Any</option>
+        {% for star in stars %}<option value="{{ star }}"{% if asked.stars == star|stringformat:"d" %} selected{% endif %}>{{ star }} star{{ star|pluralize }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    {% if counts.samples %}
+    <label class="krp-field"><span class="krp-label">Written by</span>
+      <select class="krp-input" name="made" data-krp-submit>
+        <option value="">Anyone</option>
+        <option value="readers"{% if asked.made == "readers" %} selected{% endif %}>Real people</option>
+        <option value="samples"{% if asked.made == "samples" %} selected{% endif %}>Samples</option>
+      </select></label>
+    {% endif %}
+    <label class="krp-field"><span class="krp-label">Order</span>
+      <select class="krp-input" name="order" data-krp-submit>
+        <option value="">Newest first</option>
+        <option value="oldest"{% if asked.order %} selected{% endif %}>Oldest first</option>
+      </select></label>
+    <div class="krp-filter-buttons">
+      <button class="krp-button" type="submit">Search</button>
+      {% if filtered %}<a class="krp-button krp-button-quiet" href="{{ clear_url }}">Clear</a>{% endif %}
+    </div>
+  </form>
+
+  {% if entries %}
+  <form class="krp-bulk" id="krp-bulk" method="post" action="{% url 'keel_reviews_panel:action' %}" data-krp-bulk>
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ here }}">
+    <label class="krp-choose-all"><input class="krp-check" type="checkbox" data-krp-choose-all> <span data-krp-chosen>Choose all on this page</span></label>
+    <label class="krp-bulk-action"><span class="krp-sr">With the chosen ones</span>
+      <select class="krp-input" name="action" required>
+        <option value="">With the chosen ones</option>
+        {% for value, label in statuses %}<option value="{{ value }}">Mark as {{ label|lower }}</option>{% endfor %}
+        {% for value, label in actions %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+        {% if may_delete %}<option value="delete">Delete for good</option>{% endif %}
+      </select></label>
+    <button class="krp-button" type="submit">Apply</button>
+  </form>
+  <ul class="krp-rows krp-card">
+    {% for entry in entries %}{% include "keel_reviews/panel/_row.html" with selectable=True %}{% endfor %}
+  </ul>
+  {% include "keel_reviews/panel/_pager.html" %}
+  {% else %}
+  <p class="krp-card krp-empty">{% if filtered %}Nothing matches these filters.{% else %}Nothing here right now.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -1,0 +1,2 @@
+{% comment %}The stars an entry gave. Input: rating.{% endcomment %}
+{% if rating %}<span class="krp-stars" role="img" aria-label="{{ rating }} of 5 stars">{% for star in "12345" %}<span class="krp-star{% if forloop.counter <= rating %} is-on{% endif %}" aria-hidden="true">★</span>{% endfor %}</span>{% endif %}

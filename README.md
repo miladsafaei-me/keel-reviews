@@ -51,6 +51,13 @@ register(admin.site)
 
 A host whose admin runs on django-unfold registers `keel_reviews.admin_unfold.register` instead.
 
+```python
+# urls.py: the staff pages, inside the host's own panel and before its catch-all
+path("admin-os/reviews/", include("keel_reviews.panel_urls")),
+```
+
+See "Staff pages" below. Once they are mounted, the Django admin's pages of the same rows redirect to them.
+
 Then `python manage.py migrate keel_reviews`.
 
 ## Addresses
@@ -238,6 +245,22 @@ with a public picture always waits, whoever sent it.
 `keel_reviews.services.moderate(queryset, status)` changes status and keeps each
 reviewer's approved count true; the admin actions use it.
 
+## Staff pages (`keel_reviews.panel`)
+
+Every entry, the waiting ones, the reported ones, one entry, the reviewers and one reviewer, drawn in the host's
+panel. Approve, Reject and Spam in a list change the row in place, with Undo; without the script the same forms post
+and come back. A bulk bar does the same for chosen rows, and also proofs, reports and deleting.
+
+- **Shell.** `KEEL_REVIEWS["panel"]`: `base_template` (default keel-web's `keel_web_admin/base_admin.html`), `render`
+  (default `keel_web.admin_shell.context.render_panel`) and `words` (`entry`, `entries`, `person`, `people`). A host
+  with its own shell names its base template and `"django.shortcuts.render"`. That template needs the blocks
+  `extra_head`, `page_actions`, `content` and `extra_js`, and shows `page_title`, `page_pretitle`, `page_subtitle`.
+- **Colours.** `panel.css` reads the ramps of the TailAdmin panels (`--color-brand-*`, `--color-gray-*`,
+  `--color-success-*`, `--color-warning-*`, `--color-error-*`) and `.dark`, so nothing is compiled again per host.
+- **Sidebar.** `keel_reviews.panel.nav_items(icons)` gives its four entries.
+- **Access.** Signed-in staff with the change permission of the model; deleting needs the delete permission. Every
+  page is noindex and never cached. The notice mail links to the entry's page here.
+
 ## Settings (`KEEL_REVIEWS`, all optional but `profiles`)
 
 | Key | Default | What |
@@ -261,6 +284,7 @@ reviewer's approved count true; the admin actions use it.
 | `notify_email_template`, `notify_limit` | `keel_reviews/email/notify`, `(20, 3600)` | That mail (context: `entry`, `target_title`, `admin_url`) and its ceiling |
 | `customer_check`, `customer_label` | `None`, `"Customer"` | A callable `(email, target)` or its dotted path; true puts the label on a confirmed reviewer's entries |
 | `messages` | `{}` | The answers a visitor reads, any of `pending`, `approved`, `verify` (keeps `{email}`), `check`, `closed` |
+| `panel` | `{}` | The staff pages' shell and words, see "Staff pages" |
 | `site_url` | `""` | Origin for the link in the email; empty builds it from the request |
 
 The email context: `first_name`, `verify_url`, `verify_days`, `target_title`, `target_url`.

@@ -442,7 +442,9 @@ def notify(request, entry: Entry) -> bool:
     except antispam.SpamRejection:
         return False
     try:
-        path = reverse("admin:keel_reviews_entry_change", args=[entry.pk])
+        from .panel import panel_url  # here, because panel.py reads this module
+
+        path = panel_url("entry", entry.pk) or reverse("admin:keel_reviews_entry_change", args=[entry.pk])
         origin = setting("site_url")
         target = str(entry.target)
         context = {"entry": entry, "target_title": target,
@@ -518,9 +520,10 @@ def recount(reviewer_ids) -> None:
         Reviewer.objects.filter(pk=pk).update(approved_count=n)
 
 
+@transaction.atomic
 def moderate(entries, status: str) -> int:
     """Set ``status`` on every entry of the queryset, keep the reviewers' approved counts true, and put public
-    pictures on the site or take them off it."""
+    pictures on the site or take them off it. All of it or none: a picture that cannot be stored changes no status."""
     rows = list(entries)
     now = timezone.now()
     for row in rows:

@@ -1,1 +1,2 @@
 recursive-include src/keel_reviews/templates *
+recursive-include src/keel_reviews/static *

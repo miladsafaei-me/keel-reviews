@@ -1,0 +1,11 @@
+{% comment %}One form field with its label, help and first error. Input: field.{% endcomment %}
+<div class="krp-field{% if field.errors %} has-error{% endif %}">
+  {% if field.widget_type == "checkbox" %}
+  <label class="krp-switch" for="{{ field.id_for_label }}">{{ field }} <span>{{ field.label }}</span></label>
+  {% else %}
+  <label class="krp-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {{ field }}
+  {% endif %}
+  {% if field.help_text %}<p class="krp-help">{{ field.help_text }}</p>{% endif %}
+  {% if field.errors %}<p class="krp-error">{{ field.errors.0 }}</p>{% endif %}
+</div>

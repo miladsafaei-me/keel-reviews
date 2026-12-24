@@ -1,0 +1,46 @@
+{% extends "keel_reviews/panel/base.html" %}
+{% block content %}
+<section class="krp" id="krp-people">
+  <form class="krp-card krp-filters" method="get" role="search">
+    <label class="krp-field krp-field-wide"><span class="krp-label">Search</span>
+      <input class="krp-input" type="search" name="q" value="{{ asked.q|default:'' }}" placeholder="Name or email"></label>
+    <label class="krp-field"><span class="krp-label">Show</span>
+      <select class="krp-input" name="state" data-krp-submit>
+        {% for value, label in states %}<option value="{{ value }}"{% if asked.state == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label>
+    <div class="krp-filter-buttons">
+      <button class="krp-button" type="submit">Search</button>
+      {% if filtered %}<a class="krp-button krp-button-quiet" href="{{ request.path }}">Clear</a>{% endif %}
+    </div>
+  </form>
+
+  {% if page_obj.object_list %}
+  <ul class="krp-rows krp-card">
+    {% for person in page_obj %}
+    <li class="krp-row krp-person" id="krp-person-{{ person.pk }}">
+      <div class="krp-person-who">
+        <h3 class="krp-entry-name"><a class="krp-link" href="{% url 'keel_reviews_panel:person' person.pk %}">{{ person.first_name }} {{ person.last_name }}</a></h3>
+        <p class="krp-entry-meta"><span class="krp-break">{{ person.email }}</span></p>
+      </div>
+      <p class="krp-person-marks">
+        <span class="krp-badge{% if person.is_verified %} krp-badge-good{% endif %}">{{ person.is_verified|yesno:"Email verified,Not verified" }}</span>
+        {% if person.is_trusted %}<span class="krp-badge krp-badge-good">Trusted</span>{% endif %}
+        {% if person.blocked %}<span class="krp-badge krp-badge-bad">Blocked</span>{% endif %}
+      </p>
+      <p class="krp-entry-meta krp-person-numbers"><span>{{ person.entry_count }} sent</span><span>{{ person.approved_count }} approved</span><span>Since {{ person.created_at|date:"j M Y" }}</span></p>
+      <div class="krp-entry-actions">
+        <form method="post" action="{% url 'keel_reviews_panel:person_block' person.pk %}">
+          {% csrf_token %}<input type="hidden" name="next" value="{{ here }}">
+          <button class="krp-button" type="submit" name="blocked" value="{{ person.blocked|yesno:'0,1' }}" aria-label="{{ person.blocked|yesno:'Unblock,Block' }} {{ person.first_name }} {{ person.last_name }}">{{ person.blocked|yesno:"Unblock,Block" }}</button>
+        </form>
+        <a class="krp-button krp-button-quiet" href="{% url 'keel_reviews_panel:person' person.pk %}" aria-label="Edit {{ person.first_name }} {{ person.last_name }}">Edit</a>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% include "keel_reviews/panel/_pager.html" %}
+  {% else %}
+  <p class="krp-card krp-empty">{% if filtered %}Nobody matches these filters.{% else %}Nobody has written yet.{% endif %}</p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -3,7 +3,9 @@
     from keel_reviews.admin import register
     register(admin.site)
 
-Nothing registers itself, so a host that draws its own queue is not handed a second one.
+Nothing registers itself, so a host that draws its own queue is not handed a second one. A host that mounts the
+staff pages of ``panel_urls`` keeps this registration: every page here then sends staff to its twin there, so an old
+bookmark or an old notice mail still lands on the right entry.
 """
 
 from __future__ import annotations
@@ -12,11 +14,13 @@ import base64
 
 from django.contrib import admin
 from django.db.models import Count
+from django.shortcuts import redirect
 from django.utils.html import format_html, format_html_join
 from django.utils.text import Truncator
 
 from . import services
 from .models import Entry, EntryImage, OfficialReply, Reviewer
+from .panel import panel_url
 
 
 def _status_action(status: str, label: str):
@@ -47,7 +51,35 @@ class OfficialReplyInline(admin.StackedInline):
     fields = ("kind", "name", "body")
 
 
-class EntryAdmin(admin.ModelAdmin):
+class PanelFirst:
+    """Send every page of a model to the host's own panel, once ``panel_urls`` is mounted."""
+
+    panel_list, panel_row = "", ""
+
+    def _twin(self, request, object_id=None):
+        if object_id is not None and str(object_id).isdigit():
+            return panel_url(self.panel_row, int(object_id))
+        return panel_url(self.panel_list)
+
+    def changelist_view(self, request, extra_context=None):
+        twin = self._twin(request)
+        return redirect(twin) if twin else super().changelist_view(request, extra_context)
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        twin = self._twin(request, object_id)
+        return redirect(twin) if twin else super().changeform_view(request, object_id, form_url, extra_context)
+
+    def delete_view(self, request, object_id, extra_context=None):
+        twin = self._twin(request, object_id)
+        return redirect(twin) if twin else super().delete_view(request, object_id, extra_context)
+
+    def history_view(self, request, object_id, extra_context=None):
+        twin = self._twin(request, object_id)
+        return redirect(twin) if twin else super().history_view(request, object_id, extra_context)
+
+
+class EntryAdmin(PanelFirst, admin.ModelAdmin):
+    panel_list, panel_row = "all", "entry"
     list_display = ("excerpt", "name", "reviewer_email", "verified", "on_page", "profile", "rating", "pictures",
                     "proof", "is_sample", "customer", "helpful", "reports", "status", "created_at")
     list_filter = ("status", ReportedFilter, "profile", "rating", "customer", "is_sample", "deposit", "created_at")
@@ -80,6 +112,13 @@ class EntryAdmin(admin.ModelAdmin):
     @admin.action(description="Dismiss the readers' reports")
     def dismiss_reports(self, request, queryset):
         self.message_user(request, f"{services.dismiss_reports(queryset)} report(s) dismissed.")
+
+    def _twin(self, request, object_id=None):
+        if object_id is None and request.GET.get("status__exact") == Entry.PENDING:
+            return panel_url("waiting")
+        if object_id is None and request.GET.get("reported") == "yes":
+            return panel_url("reported")
+        return super()._twin(request, object_id)
 
     def save_model(self, request, obj, form, change):
         if change and "status" in form.changed_data:
@@ -162,7 +201,8 @@ class EntryAdmin(admin.ModelAdmin):
         return format_html('<a href="{}" target="_blank" rel="noopener">{}</a>', url(), title) if url else title
 
 
-class ReviewerAdmin(admin.ModelAdmin):
+class ReviewerAdmin(PanelFirst, admin.ModelAdmin):
+    panel_list, panel_row = "people", "person"
     list_display = ("email", "first_name", "last_name", "email_verified_at", "approved_count", "trusted",
                     "blocked", "created_at")
     list_filter = ("blocked", "email_verified_at")

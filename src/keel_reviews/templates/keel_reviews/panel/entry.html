@@ -1,0 +1,117 @@
+{% extends "keel_reviews/panel/base.html" %}
+{% block page_actions %}<span class="krp"><a class="krp-button" href="{{ back_url }}">All {{ words.entries }}</a></span>{% endblock %}
+{% block content %}
+<div class="krp krp-columns" id="krp-entry">
+  <div class="krp-main">
+    <form class="krp-form" method="post" id="krp-entry-form">
+      {% csrf_token %}
+      <section class="krp-card krp-section" aria-labelledby="krp-text-title">
+        <h3 class="krp-section-title" id="krp-text-title">What they wrote</h3>
+        {% if form.non_field_errors %}<div class="krp-error">{{ form.non_field_errors }}</div>{% endif %}
+        <fieldset class="krp-field krp-status">
+          <legend class="krp-label">Status</legend>
+          <div class="krp-segments">
+            {% for radio in form.status %}<label class="krp-segment" for="{{ radio.id_for_label }}">{{ radio.tag }}<span>{{ radio.choice_label }}</span></label>{% endfor %}
+          </div>
+        </fieldset>
+        <div class="krp-pair">
+          {% include "keel_reviews/panel/_field.html" with field=form.first_name %}
+          {% include "keel_reviews/panel/_field.html" with field=form.last_name %}
+        </div>
+        {% include "keel_reviews/panel/_field.html" with field=form.body %}
+        {% if form.best_part %}
+        <div class="krp-pair">
+          {% include "keel_reviews/panel/_field.html" with field=form.best_part %}
+          {% include "keel_reviews/panel/_field.html" with field=form.weakest_part %}
+        </div>
+        {% endif %}
+      </section>
+
+      <section class="krp-card krp-section" aria-labelledby="krp-official-title">
+        <h3 class="krp-section-title" id="krp-official-title">Official reply</h3>
+        <p class="krp-help">Shown under the {{ words.entry }}, in a frame of its own. One from the editors and one from the company at most.</p>
+        {{ replies.management_form }}
+        {% if replies.non_form_errors %}<div class="krp-error">{{ replies.non_form_errors }}</div>{% endif %}
+        {% for reply in replies %}
+        <div class="krp-reply">
+          {% for hidden in reply.hidden_fields %}{{ hidden }}{% endfor %}
+          {% if reply.non_field_errors %}<div class="krp-error">{{ reply.non_field_errors }}</div>{% endif %}
+          <div class="krp-pair">
+            {% include "keel_reviews/panel/_field.html" with field=reply.kind %}
+            {% include "keel_reviews/panel/_field.html" with field=reply.name %}
+          </div>
+          {% include "keel_reviews/panel/_field.html" with field=reply.body %}
+          {% if reply.instance.pk %}<label class="krp-switch" for="{{ reply.DELETE.id_for_label }}">{{ reply.DELETE }} <span>Remove this reply when I save</span></label>{% endif %}
+        </div>
+        {% endfor %}
+      </section>
+
+      <div class="krp-save"><button class="krp-button krp-button-primary" type="submit">Save changes</button></div>
+    </form>
+
+    {% if pictures.public or pictures.proof %}
+    <section class="krp-card krp-section" aria-labelledby="krp-pictures-title">
+      <h3 class="krp-section-title" id="krp-pictures-title">Pictures</h3>
+      {% if pictures.public %}
+      <p class="krp-help">On the site once the {{ words.entry }} is approved.</p>
+      <div class="krp-pictures">{% for picture in pictures.public %}<img class="krp-picture" src="{{ picture.src }}" width="{{ picture.width }}" height="{{ picture.height }}" alt="Picture {{ forloop.counter }}">{% endfor %}</div>
+      {% endif %}
+      {% if pictures.proof %}
+      <p class="krp-help">Proof, for staff only. It is never shown on the site.</p>
+      <div class="krp-pictures">{% for picture in pictures.proof %}<img class="krp-picture" src="{{ picture.src }}" width="{{ picture.width }}" height="{{ picture.height }}" alt="Proof {{ forloop.counter }}">{% endfor %}</div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if answers %}
+    <section aria-labelledby="krp-answers-title">
+      <h3 class="krp-section-title krp-outside-title" id="krp-answers-title">Replies to it</h3>
+      <ul class="krp-rows krp-card">{% for answer in answers %}{% include "keel_reviews/panel/_row.html" with entry=answer %}{% endfor %}</ul>
+    </section>
+    {% endif %}
+  </div>
+
+  <aside class="krp-side" aria-label="About this {{ words.entry }}">
+    <section class="krp-card krp-section">
+      <h3 class="krp-section-title">Details</h3>
+      <dl class="krp-facts">
+        <div><dt>Page</dt><dd>{% if entry.page_url %}<a class="krp-link" href="{{ entry.page_url }}" target="_blank" rel="noopener">{{ entry.page_title }}</a>{% else %}{{ entry.page_title|default:"The page is gone" }}{% endif %}</dd></div>
+        {% if entry.parent_id %}<div><dt>Reply to</dt><dd><a class="krp-link" href="{% url 'keel_reviews_panel:entry' entry.parent_id %}">{{ entry.parent.display_name }}</a></dd></div>{% endif %}
+        <div><dt>{{ words.person|capfirst }}</dt><dd class="krp-break">{% if may_edit_people %}<a class="krp-link" href="{% url 'keel_reviews_panel:person' entry.reviewer_id %}">{{ entry.reviewer.email }}</a>{% else %}{{ entry.reviewer.email }}{% endif %}</dd></div>
+        <div><dt>Email</dt><dd>{{ entry.reviewer.is_verified|yesno:"Verified,Not verified" }}{% if entry.reviewer.blocked %}, blocked{% endif %}</dd></div>
+        <div><dt>Sent</dt><dd>{{ entry.created_at|date:"j M Y, H:i" }}</dd></div>
+        {% if entry.approved_at %}<div><dt>First approved</dt><dd>{{ entry.approved_at|date:"j M Y, H:i" }}</dd></div>{% endif %}
+        <div><dt>Helpful votes</dt><dd>{{ entry.helpful_count }}</dd></div>
+        <div><dt>Reports</dt><dd>{{ entry.report_count }}</dd></div>
+        {% if entry.customer %}<div><dt>Customer</dt><dd>Yes</dd></div>{% endif %}
+        {% if entry.proof_verified_at %}<div><dt>Proof</dt><dd>Verified {{ entry.proof_verified_at|date:"j M Y" }}</dd></div>{% endif %}
+        {% if entry.is_sample %}<div><dt>Sample</dt><dd>Only signed-in staff see it on the site</dd></div>{% endif %}
+        {% if entry.imported_from %}<div><dt>Copied from</dt><dd class="krp-break">{{ entry.imported_from }}</dd></div>{% endif %}
+      </dl>
+    </section>
+
+    {% if entry.rating or entry.criteria or entry.facts or entry.trades_with or entry.deposit_label %}
+    <section class="krp-card krp-section">
+      <h3 class="krp-section-title">Their answers</h3>
+      <dl class="krp-facts">
+        {% if entry.rating %}<div><dt>Overall</dt><dd>{% include "keel_reviews/panel/_stars.html" with rating=entry.rating only %}</dd></div>{% endif %}
+        {% for row in entry.criteria %}<div><dt>{{ row.label }}</dt><dd>{{ row.score }} of 5</dd></div>{% endfor %}
+        {% for row in entry.facts %}<div><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>{% endfor %}
+        {% if entry.trades_with %}<div><dt>Trades with</dt><dd>{{ entry.trades_with|join:", " }}</dd></div>{% endif %}
+        {% if entry.deposit_label %}<div><dt>Deposited</dt><dd>{{ entry.deposit_label }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    {% endif %}
+
+    {% if entry.proof_count or entry.report_count or may_delete %}
+    <section class="krp-card krp-section krp-side-actions">
+      <h3 class="krp-section-title">More actions</h3>
+      {% if entry.proof_verified_at %}{% include "keel_reviews/panel/_action.html" with action="unverify_proof" label="Remove the verified mark" next=here %}
+      {% elif entry.proof_count %}{% include "keel_reviews/panel/_action.html" with action="verify_proof" label="Mark the proof as verified" next=here %}{% endif %}
+      {% if entry.report_count %}{% include "keel_reviews/panel/_action.html" with action="dismiss_reports" label="Dismiss the reports" next=here %}{% endif %}
+      {% if may_delete %}{% include "keel_reviews/panel/_action.html" with action="delete" label="Delete for good" next=back_url tone="danger" confirm="Delete this for good? Its replies and pictures go with it." %}{% endif %}
+    </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

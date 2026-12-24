@@ -1,0 +1,33 @@
+{% comment %}
+One entry in a list: who, what, where, its status and the buttons that change it.
+Input: entry, here, words, and selectable (a checkbox of the bulk bar).
+{% endcomment %}
+<li class="krp-row" id="krp-entry-{{ entry.pk }}" data-krp-row data-status="{{ entry.status }}">
+  <article class="krp-entry" aria-labelledby="krp-name-{{ entry.pk }}">
+    <header class="krp-entry-head">
+      {% if selectable %}<input class="krp-check" type="checkbox" name="entry" value="{{ entry.pk }}" form="krp-bulk" aria-label="Choose {{ entry.display_name }}" data-krp-choice>{% endif %}
+      <h3 class="krp-entry-name" id="krp-name-{{ entry.pk }}">{{ entry.first_name }} {{ entry.last_name }}</h3>
+      {% include "keel_reviews/panel/_stars.html" with rating=entry.rating only %}
+      <span class="krp-badge krp-badge-status" data-krp-label>{{ entry.get_status_display }}</span>
+      {% if entry.report_count %}<span class="krp-badge krp-badge-warn">{{ entry.report_count }} report{{ entry.report_count|pluralize }}</span>{% endif %}
+      {% if entry.is_sample %}<span class="krp-badge">Sample</span>{% endif %}
+      <time class="krp-entry-date" datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"j M Y, H:i" }}</time>
+    </header>
+    <p class="krp-entry-meta">
+      <span class="krp-break">{{ entry.reviewer.email }}</span>
+      <span>{% if entry.reviewer.is_verified %}Email verified{% else %}Email not verified{% endif %}</span>
+      {% if entry.reviewer.blocked %}<span class="krp-danger-text">Blocked</span>{% endif %}
+      <span>{% if entry.parent_id %}Reply to {{ entry.parent.display_name }} on{% else %}On{% endif %}
+        {% if entry.page_url %}<a class="krp-link" href="{{ entry.page_url }}" target="_blank" rel="noopener">{{ entry.page_title }}</a>{% elif entry.page_title %}{{ entry.page_title }}{% else %}a page that is gone{% endif %}</span>
+      {% if entry.picture_count %}<span>{{ entry.picture_count }} picture{{ entry.picture_count|pluralize }}</span>{% endif %}
+      {% if entry.proof_count %}<span>{% if entry.proof_verified_at %}Proof verified{% else %}Proof to check{% endif %}</span>{% endif %}
+    </p>
+    <p class="krp-entry-body" id="krp-body-{{ entry.pk }}" data-krp-body>{{ entry.body }}</p>
+    <button class="krp-more" type="button" aria-expanded="false" aria-controls="krp-body-{{ entry.pk }}" data-krp-more hidden>Show all of it</button>
+    <footer class="krp-entry-actions">
+      {% include "keel_reviews/panel/_status_buttons.html" %}
+      <a class="krp-button krp-button-quiet" href="{% url 'keel_reviews_panel:entry' entry.pk %}" aria-label="Edit {{ entry.display_name }}">Edit</a>
+    </footer>
+    <p class="krp-entry-note" role="status" data-krp-note></p>
+  </article>
+</li>
