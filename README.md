@@ -188,7 +188,9 @@ writes `reviews-widget.js` (an ES module exporting `mount(element, stylesheet_ur
 the host's own prefix and none of this package's name. The configuration holds `prefix` (lower-case letters and digits),
 `tokens` (every name in `client.TOKENS`, usually the host's own custom properties), `look` (the choices in
 `client.LOOK`), `star` (the star's cut, 0.38 to 0.6), `texts` (any of `client.TEXTS`) and `css` (rules added at the
-end). It needs a browser from 2023 on. With the prefix `acme` a page carries one of:
+end). The parts a host may want to style apart carry their own class beside the shared one: `act-helpful`, `act-reply`,
+`act-report`, `part-best`, `part-weakest`, `fact-score`, `fact-brokers`, `official-label`, `official-colon` and
+`official-name`. It needs a browser from 2023 on. With the prefix `acme` a page carries one of:
 
 | Markup | Draws |
 |---|---|

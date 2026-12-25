@@ -17,6 +17,8 @@ class ClientTest(SimpleTestCase):
         self.assertIn("dataset.acmePage", script)
         self.assertIn('[data-acme-when]', script)
         self.assertNotIn("sticky", css)
+        for hook in ("part-best", "part-weakest", "fact-score", "fact-brokers", "official-label", "official-name"):
+            self.assertIn(f'"{hook}"', script)
 
     def test_a_wrong_configuration_stops_the_build(self):
         for broken in ({"prefix": "A b"}, {"look": {"layout": "none"}}, {"tokens": {}}, {"texts": {"nope": ""}}):

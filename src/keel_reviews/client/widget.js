@@ -62,11 +62,11 @@ function byline(entry) {
 
 function facts(entry) {
   const rows = [
-    ...(entry.criteria || []).map((row) => [row.label, row.score + " of 5"]),
+    ...(entry.criteria || []).map((row) => [row.label, row.score + " of 5", "fact-score"]),
     ...(entry.facts || []).map((row) => [row.label, row.value]),
-    ...(entry.brokers || []).length ? [[T.uses_with, entry.brokers.join(", ")]] : [],
+    ...(entry.brokers || []).length ? [[T.uses_with, entry.brokers.join(", "), "fact-brokers"]] : [],
   ];
-  return rows.length > 0 && box("dl", "facts", rows.map(([label, value]) => el("div", null, el("dt", null, label), el("dd", null, value))));
+  return rows.length > 0 && box("dl", "facts", rows.map(([label, value, name]) => el("div", { class: name && cls(name) }, el("dt", null, label), el("dd", null, value))));
 }
 
 function votes(entry, reply) {
@@ -82,16 +82,17 @@ function votes(entry, reply) {
       .then((answer) => { status.textContent = answer.message || ""; button.disabled = answer.ok && kind === "report"; return answer; })
       .catch(() => { status.textContent = OFFLINE; button.disabled = false; return { ok: false }; });
   };
-  const helpful = el("button", { type: "button", class: cls("act"), "aria-pressed": "false", on: {
+  const act = (name) => cls("act") + " " + cls("act-" + name);
+  const helpful = el("button", { type: "button", class: act("helpful"), "aria-pressed": "false", on: {
     click: () => send("helpful", helpful.getAttribute("aria-pressed") !== "true", helpful).then((answer) => {
       if (!answer.ok) return;
       helpful.setAttribute("aria-pressed", String(answer.on));
       count.textContent = answer.helpful || "";
     }),
   } }, T.helpful, " ", count);
-  const report = el("button", { type: "button", class: cls("act"), on: { click: () => send("report", true, report) } }, T.report);
+  const report = el("button", { type: "button", class: act("report"), on: { click: () => send("report", true, report) } }, T.report);
   return box("footer", "acts", helpful,
-    reply && el("button", { type: "button", class: cls("act"), on: { click: () => reply(entry) } }, T.reply), report, status);
+    reply && el("button", { type: "button", class: act("reply"), on: { click: () => reply(entry) } }, T.reply), report, status);
 }
 
 function card(entry, reply) {
@@ -99,8 +100,8 @@ function card(entry, reply) {
     entry.rating && box("p", "score", stars(entry.rating)),
     entry.body.split(/\n{2,}/).map((part) => box("p", "text", part)),
     (entry.best_part || entry.weakest_part) && box("dl", "parts",
-      entry.best_part && el("div", null, el("dt", null, T.best_shown), el("dd", null, entry.best_part)),
-      entry.weakest_part && el("div", null, el("dt", null, T.weakest_shown), el("dd", null, entry.weakest_part))),
+      entry.best_part && box("div", "part-best", el("dt", null, T.best_shown), el("dd", null, entry.best_part)),
+      entry.weakest_part && box("div", "part-weakest", el("dt", null, T.weakest_shown), el("dd", null, entry.weakest_part))),
     facts(entry),
     (entry.images || []).length > 0 && box("ul", "shots", entry.images.map((image, index) => el("li", null,
       el("a", { href: image.url, target: "_blank", rel: "nofollow ugc noopener" },
@@ -110,7 +111,7 @@ function card(entry, reply) {
     SET.bylineBottom ? [words, byline(entry)] : [byline(entry), words],
     votes(entry, reply),
     (entry.official || []).map((answer) => box("div", "official",
-      box("p", "official-by", answer.label, ": ", answer.name), box("p", "text", answer.body))),
+      box("p", "official-by", box("span", "official-label", answer.label), box("span", "official-colon", ": "), box("span", "official-name", answer.name)), box("p", "text", answer.body))),
     (entry.replies || []).length > 0 && box("ol", "replies", entry.replies.map((row) => el("li", null, card(row, null)))));
 }
 
